@@ -134,6 +134,25 @@ describe("AgentHarnessPiRuntime", () => {
     await reopened.close();
   });
 
+  test("asks Anthropic for the 1-hour cache on assistant requests, and for none on compaction", async () => {
+    const retentions: Array<string | undefined> = [];
+    const provider = fauxProvider({ provider: "anthropic", api: "anthropic-messages", models: [{ id: "fake", contextWindow: 2_000, maxTokens: 100 }] });
+    provider.setResponses([
+      (_context, options) => { retentions.push(options?.cacheRetention); return fauxAssistantMessage("first reply"); },
+      (_context, options) => { retentions.push(options?.cacheRetention); return fauxAssistantMessage("summary of the chat"); },
+    ]);
+    const models = createModels();
+    models.setProvider(provider.provider);
+    const runtime = await openRuntime("long-cache", {
+      options: { models, model: models.getModel("anthropic", "fake")!, tools: [], compaction: { enabled: false, reserveTokens: 20, keepRecentTokens: 20 } },
+    });
+    await runtime.prompt([{ type: "text", text: "hello" }]);
+    await runtime.waitForIdle();
+    await runtime.lane.compact(undefined, BACKGROUND_CONTEXT);
+    expect(retentions).toEqual(["long", "none"]);
+    await runtime.close();
+  });
+
   test("does not share assistant affinity with standalone compaction", async () => {
     const headers: Array<Record<string, string | null> | undefined> = [];
     const provider = fauxProvider({ provider: "anthropic", api: "anthropic-messages", models: [{ id: "fake", contextWindow: 2_000, maxTokens: 100 }] });

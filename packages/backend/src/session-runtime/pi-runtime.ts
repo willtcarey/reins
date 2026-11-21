@@ -1025,12 +1025,19 @@ export async function createAgentHarnessPiRuntime(
       toProviderMessages: (messages) => AgentHarnessPiRuntime.toProviderMessagesForSession(params.sessionId, messages, params.hydratePrompt),
     }, BACKGROUND_CONTEXT);
     harness = made.harness;
-    // Pi's Anthropic API-key path sends this affinity header, but its OAuth path does not.
+    // Pi's default Anthropic TTL is 5 minutes, which users switching between sessions outlast, so most turns
+    // rebuilt the whole context (the 1-hour cache used to come from the Meridian proxy's Claude Code).
+    // Pi's Anthropic API-key path sends the affinity header, but its OAuth path does not.
     // Keep client-driven tool rounds on one Meridian lineage without joining standalone summaries.
     harness.hooks.on("before_request", ({ model, step, streamOptions }) => {
       if (step !== "assistant" || streamOptions.cacheRetention === "none" || model.api !== "anthropic-messages") return;
-      if (!model.compat || !("sendSessionAffinityHeaders" in model.compat) || model.compat.sendSessionAffinityHeaders !== true) return;
-      return { streamOptions: { headers: { "x-session-affinity": `${params.sessionId}:${MAIN_LANE}` } } };
+      const affinity = !!model.compat && "sendSessionAffinityHeaders" in model.compat && model.compat.sendSessionAffinityHeaders === true;
+      return {
+        streamOptions: {
+          cacheRetention: "long",
+          ...(affinity ? { headers: { "x-session-affinity": `${params.sessionId}:${MAIN_LANE}` } } : {}),
+        },
+      };
     });
     const referenceToolImages = params.referenceToolImages;
     if (referenceToolImages) {
