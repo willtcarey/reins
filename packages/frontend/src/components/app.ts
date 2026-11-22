@@ -25,6 +25,7 @@ import { registerNewSessionPage } from "./new-session-page.js";
 import { registerChangesCommand, registerDiffFileTree } from "./changes/diff-file-tree.js";
 import { openFilesOfShownSession } from "../models/open-file-requests.js";
 import { closeTabsOnSourceChange } from "../models/inspector.js";
+import { followPage } from "../models/notifications.js";
 import { registerSessionViews } from "./session-views.js";
 import type { Launcher } from "./launcher.js";
 import { commandIcon, paneIcon } from "../ui/icons.js";
@@ -84,6 +85,7 @@ export class AppShell extends LitElement {
     },
   });
   private unsubscribeStore: (() => void) | null = null;
+  private stopNotifications: (() => void) | null = null;
   private routes = new AppRouteController(this, {
     onRouteChange: (route) => { this.currentRoute = route; },
   });
@@ -141,12 +143,15 @@ export class AppShell extends LitElement {
     // The server's `open_file` is dispatched on the document, outside any component.
     document.addEventListener("open-in-browser", this.handleOpenInBrowser);
     this.appStore.connect();
+    this.stopNotifications = followPage(this.appStore.notifications, (url) => navigate(new URL(url, location.origin).hash || "#/"));
   }
 
   override disconnectedCallback() {
     super.disconnectedCallback();
     this.unsubscribeStore?.();
     document.removeEventListener("open-in-browser", this.handleOpenInBrowser);
+    this.stopNotifications?.();
+    this.stopNotifications = null;
     this.appStore.disconnect();
     this.launcherStore.dispose();
     this.fileBrowserStore?.dispose();

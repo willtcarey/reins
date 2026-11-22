@@ -12,7 +12,7 @@
  */
 import type { Database } from "bun:sqlite";
 import type { ExtensionData } from "./database.js";
-import type { App, CredentialLocks, OpenSession, OpenSessions, PauseGate as PauseGateShape, ServerProcess } from "./state.js";
+import type { App, CredentialLocks, OpenSession, OpenSessions, PauseGate as PauseGateShape, ServerProcess, WsClient } from "./state.js";
 import { logger } from "./logger.js";
 
 /** A runtime idle this long and not streaming is closed. */
@@ -132,10 +132,11 @@ export function createCredentialLocks(): CredentialLocks {
 }
 
 /** What the process owner provides of its `ServerProcess`: the database connection, the extensions' data,
- * browser broadcast, frontend directory and node socket. */
+ * browser connections and broadcast, frontend directory and node socket. */
 export interface ProcessResources {
   readonly db: Database;
   readonly extensionData: ExtensionData;
+  readonly browsers: ReadonlySet<WsClient>;
   broadcast(frame: string): void;
   readonly frontendDir: string;
   readonly nodeSocket: string;

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
+import { runSettled } from "../../sessions/session-runs.js";
 import { join } from "path";
 import type { ServerSdk, SessionSettlement } from "@reins/sdk/server";
 import { useTestDb } from "../helpers/test-db.js";
@@ -123,6 +124,13 @@ describe("reins.sessions", () => {
     expect(secondRunId).not.toBe(firstRunId);
     // Only the extension that started a session hears of its runs.
     expect(settled.other).toEqual([]);
+  });
+
+  test("a run of a session no extension started reaches no extension's listener", async () => {
+    createSession("mine", createProject("Mine", dir).id, { agentRuntimeType: "pi" });
+    await runSettled(state.process, { sessionId: "mine", runId: "run-1", source: "pi", status: "completed", metadata: { model: null, thinkingLevel: null }, tipId: null });
+    await Bun.sleep(0);
+    expect(settled).toEqual({ automation: [], other: [] });
   });
 
   test("refuses a start with neither a source nor a project, or anything it names that is not there, keeping nothing; a session whose first prompt is refused is kept", async () => {

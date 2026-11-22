@@ -45,6 +45,7 @@ export function testProcess({ clients = new Set(), frontendDir = "/tmp/nonexiste
   const serverProcess = createServerProcess({
     get db() { return getDb(); },
     extensionData: { open: name => testExtensionData().open(name), get buildsDir() { return testExtensionData().buildsDir; } },
+    browsers: clients,
     broadcast(frame) {
       for (const client of clients) {
         try { client.ws.send(frame); } catch { /* a closing socket */ }

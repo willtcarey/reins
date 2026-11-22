@@ -59,6 +59,7 @@ const serverProcess = createServerProcess({
   db: openDatabase(),
   /** Each extension's directory and database, opened at its first registration and kept across apps. */
   extensionData: openExtensionData(),
+  browsers: clients,
   broadcast(frame) {
     for (const client of clients) {
       try { client.ws.send(frame); } catch { /* a closing socket */ }
@@ -232,6 +233,7 @@ async function startServer(): Promise<void> {
         if (wsConn.data.handlers) { wsConn.data.handlers.close(wsConn, code, reason); return; }
         for (const client of clients) if (client.ws === wsConn) clients.delete(client);
         logger.info(`WebSocket client disconnected (total: ${clients.size})`);
+        serverProcess.app?.presenceChanged?.();
       },
     },
   });

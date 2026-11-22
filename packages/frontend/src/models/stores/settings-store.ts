@@ -18,6 +18,8 @@ import { ExtensionsStore } from "./extensions-store.js";
 import type { ExtensionHost } from "../../extension-system/host.js";
 import { SidebarSections } from "../../sdk-host/sidebar-sections.js";
 import type { InboundEventSource } from "../ws-client.js";
+import type { NotificationDevice } from "../notifications.js";
+import { NotificationsStore } from "./notifications-store.js";
 
 export type SettingsStoreResult = { ok: true } | { error: string };
 export type SettingsStoreListener = () => void;
@@ -67,6 +69,8 @@ export class SettingsStore {
   readonly extensionsStore: ExtensionsStore;
   /** The sidebar's sections, which the Sidebar section orders and turns on or off. */
   readonly sidebarSections: SidebarSections;
+  /** The Notifications section's devices and switches; none without this page's device (tests). */
+  readonly notificationsStore: NotificationsStore | null;
 
   private _modelSettings: Record<ModelSettingKey, ModelSettingState> = {
     default_model: {
@@ -84,9 +88,10 @@ export class SettingsStore {
 
   /** `nodesStore`: the app's nodes, which the Nodes section lists. `extensionHost`: the app's frontend extensions,
    * which the Extensions section lists with the backend's, and `builtInExtensions` names when one is turned
-   * off. `sidebarSections`: the app's sidebar sections. */
-  constructor(nodesStore: NodesStore, extensionHost?: ExtensionHost, sidebarSections: SidebarSections = new SidebarSections(), events?: InboundEventSource, builtInExtensions: readonly ExtensionInfo[] = []) {
+   * off. `sidebarSections`: the app's sidebar sections. `notificationDevice`: this page as a notification device. */
+  constructor(nodesStore: NodesStore, extensionHost?: ExtensionHost, sidebarSections: SidebarSections = new SidebarSections(), events?: InboundEventSource, builtInExtensions: readonly ExtensionInfo[] = [], notificationDevice?: NotificationDevice) {
     this.nodesStore = nodesStore;
+    this.notificationsStore = notificationDevice ? new NotificationsStore(notificationDevice) : null;
     this.extensionsStore = new ExtensionsStore(extensionHost, events, builtInExtensions);
     this.sidebarSections = sidebarSections;
     this.registryStore.subscribe(() => this.notify());

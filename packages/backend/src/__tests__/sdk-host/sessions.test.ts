@@ -130,6 +130,12 @@ describe("reins.sessions orchestration", () => {
     expect(current).not.toHaveProperty("archived_at");
   });
 
+  test("gives the session's url, the Reins route that shows it (a notification's url)", async () => {
+    const { reins } = setup();
+    expect(await reins.sessions.current()).toMatchObject({ url: "/#/session/parent" });
+    expect(await reins.sessions.get("parent")).toMatchObject({ url: "/#/session/parent" });
+  });
+
   test("pins and archives independently through explicit session mutations", async () => {
     const { reins } = setup();
 

@@ -8,4 +8,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 rfd = "0.15"
-tauri = { version = "2", features = ["devtools"] }
+serde_json = "1"
+tauri = { version = "2.12", features = ["devtools"] }
+tauri-plugin-notification = "2.8"

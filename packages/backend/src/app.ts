@@ -13,6 +13,7 @@ import { SessionInstance } from "./sessions/session-instance.js";
 import { APP_CODE } from "./session-runtime/live.js";
 import { runBeforeRun } from "./sessions/hooks/before-run.js";
 import { runOnSettled } from "./sessions/hooks/on-settled.js";
+import { logger } from "./logger.js";
 
 /** A failure with the outcome the runtime's tools tell the model (`App.executeScript`). */
 const failure = (message: string, outcome: "unknown" | "not_run") => Object.assign(new Error(message), { outcome });
@@ -53,6 +54,8 @@ export function createApp(state: AppState): App & { stop(): void } {
     systemPromptSections: context => state.extensions.host.systemPromptSections(context),
     findSessionKind: name => state.extensions.findSessionKind(name),
     sessionSettled: notice => runOnSettled(state, notice),
+    presenceChanged: () => void new Models(state).notifications.flush()
+      .catch((error: unknown) => logger.error("Giving pending notifications failed:", error)),
     beforeRun: run => runBeforeRun(state, run),
     stop() {
       stopped = true;

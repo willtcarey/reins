@@ -9,20 +9,20 @@ All in `packages/frontend/`:
 | File | Purpose |
 |---|---|
 | `manifest.json` | Web app manifest — name, icons, display mode, theme color |
-| `sw.js` | Service worker — caching and offline fallback |
+| `sw.js` | Service worker — installability, and Web Push notifications |
 | `icon-192.png` | 192×192 app icon (generated from `favicon.svg`) |
 | `icon-512.png` | 512×512 app icon (generated from `favicon.svg`) |
 | `index.html` | Links the manifest, sets `theme-color`, registers the SW |
 
 ## Manifest
 
-Declares `"display": "standalone"` so the installed app hides browser chrome. Theme and background colors are both `#18181b` (zinc-900) to match the app.
+Declares `"display": "standalone"` so the installed app hides browser chrome, and `"id": "/"`, `"start_url": "/"` and `"scope": "/"`: a stable identity for the installed app, which every page of the origin belongs to. iOS gives Web Push only to an app installed from the Home Screen with a standalone display ([notifications.md](notifications.md)). Theme and background colors are both `#18181b` (zinc-900) to match the app.
 
 Icons are provided at 32, 192, and 512px. The 512px icon is also declared with `"purpose": "maskable"` for Android adaptive icons.
 
 ## Service worker
 
-Intentionally **network-only** — exists solely to meet PWA install criteria. All requests go straight to the server with no caching. This keeps things simple and ensures pull-to-refresh always gets fresh content.
+Intentionally **network-only**: it has no `fetch` handler, so all requests go straight to the server with no caching. It meets the PWA install criteria and handles Web Push: `push` shows the notification and `notificationclick` focuses or opens Reins at its session ([notifications.md](notifications.md) *The service worker*).
 
 ## Reload action
 

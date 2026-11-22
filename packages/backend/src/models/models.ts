@@ -12,6 +12,7 @@ import { createDbCredentialStore } from "../pi/credential-store.js";
 import { createBroadcast, type Broadcast } from "./broadcast.js";
 import type { ExtensionHost } from "../extension-system/host.js";
 import { Nodes } from "./nodes.js";
+import { Notifications } from "../notifications/notifications.js";
 import { ProjectModel, Projects } from "./projects.js";
 import { Sessions } from "./sessions.js";
 import { resolveSource, SourceModel } from "./sources.js";
@@ -39,6 +40,11 @@ export class Models {
 
   get nodes(): Nodes {
     return this.built.nodes ??= new Nodes(this.state, this.broadcast);
+  }
+
+  /** Notifications to the user's devices. */
+  get notifications(): Notifications {
+    return new Notifications(this.state.process);
   }
 
   /** Making, changing and deleting projects. */

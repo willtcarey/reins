@@ -44,6 +44,7 @@ execute({
 | `reins.tools` | `search(query, { filters? }?)`, `call(id, args?, { timeoutMs? }?)` |
 | `reins.images` | `list()`, `generate(prompt, { model?, images?, size?, count?, parameters? }?)` ([images.md](images.md)) |
 | `reins.decisions` | `list()`, `classify({ model?, state, images?, questions, temperature? })`: typed questions (`choice`, `bool`, `score`) answered by a decision model, by default the one chosen in Settings ([decisions.md](decisions.md)) |
+| `reins.notifications` | `send({ title, body?, tag?, url? })`: a notification to the user's devices, unless Reins is in use on one; a click opens `url` (a Reins route; a session's is its `url`), and visiting it clears it. `clear(tag)`: removes it from every device ([notifications.md](notifications.md)) |
 | `reins.mcp` | `list()`, `get(server)`, `add(server)`, `update(server, changes)`, `remove(server)`, `test(server)`, `signIn(server, callbackOrigin?)`, `finishSignIn(callbackUrl)`, `signOut(server)` |
 | `reins.automations` | `create({ trigger, message?, target?, once?, name?, source?, model?, compactAboveTokens?, background?, project? })` (target `"this"`, `"own"` or `"new"`) (a `{ schedule, timezone? }` or `{ command, every, node?, cwd?, timeoutMs? }` trigger), `cancel(id)`, `list({ all?, includeCancelled? }?)`, `runs(id, limit?)`, `replaceSession(id)` ([automations.md](automations.md)) |
 

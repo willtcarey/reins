@@ -1,13 +1,16 @@
 // Prevents an additional console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::HashMap;
 use std::process::Command;
 
 use tauri::{
+    ipc::CapabilityBuilder,
     menu::{AboutMetadata, Menu, MenuItemBuilder, PredefinedMenuItem, Submenu},
     webview::DownloadEvent,
     AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder, Wry, WindowEvent,
 };
+use tauri_plugin_notification::NotificationExt;
 
 const DEFAULT_BACKEND_URL: &str = "http://localhost:3100";
 const MENU_RELOAD: &str = "reload";
@@ -44,6 +47,60 @@ fn open_external_url(url: &str) {
     if let Err(error) = result {
         eprintln!("failed to open external URL `{url}`: {error}");
     }
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+}
+
+/// Seconds since the last key, mouse or trackpad input in any app: the page counts the computer in use
+/// (`present`) while it is short, so a notification goes to this computer rather than the phone
+/// (docs/dev/notifications.md *The in-use rule*). None where the system does not tell.
+#[tauri::command]
+fn system_idle_seconds() -> Option<f64> {
+    #[cfg(target_os = "macos")]
+    {
+        const COMBINED_SESSION_STATE: i32 = 0;
+        const ANY_INPUT_EVENT: u32 = u32::MAX;
+        Some(unsafe { CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION_STATE, ANY_INPUT_EVENT) })
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// The backend's page may call the notification plugin's commands and `system_idle_seconds`, and no other IPC:
+/// the page is remote, so a capability for its origin only, built from the backend URL at startup
+/// (docs/dev/tauri.md *Notifications*).
+fn notification_capability(backend_origin: &str) -> CapabilityBuilder {
+    CapabilityBuilder::new("backend-notifications")
+        .remote(backend_origin.to_string())
+        .local(false)
+        .window("main")
+        .permission("notification:allow-is-permission-granted")
+        .permission("notification:allow-request-permission")
+        .permission("notification:allow-notify")
+        .permission("allow-system-idle-seconds")
+}
+
+/// A click on a notification: bring the window forward and have the page open the notification's URL
+/// (`extra.url`, `/#/session/<id>`), which it does without a reload, and clear its tag (`extra.tag`) on the
+/// other devices, as it was seen (`reins:notification-click`).
+fn open_notification(app: &AppHandle<Wry>, extra: &HashMap<String, serde_json::Value>) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    let detail = serde_json::json!({
+        "url": extra.get("url").and_then(|url| url.as_str()),
+        "tag": extra.get("tag").and_then(|tag| tag.as_str()),
+    });
+    let _ = window.eval(&format!(
+        "window.dispatchEvent(new CustomEvent('reins:notification-click', {{ detail: {detail} }}));"
+    ));
 }
 
 fn app_menu(app: &AppHandle<Wry>) -> tauri::Result<Menu<Wry>> {
@@ -139,6 +196,8 @@ fn main() {
     let backend_url = backend_url();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .invoke_handler(tauri::generate_handler![system_idle_seconds])
         .setup(move |app| {
             app.set_menu(app_menu(app.handle())?)?;
 
@@ -146,6 +205,20 @@ fn main() {
                 panic!("invalid REINS_BACKEND_URL `{backend_url}`: {error}")
             });
             let backend_origin = backend_url.origin().ascii_serialization();
+            app.add_capability(notification_capability(&backend_origin))?;
+
+            let handle = app.handle().clone();
+            app.notification().on_action(move |performed| {
+                if performed.action_id() != "tap" {
+                    return;
+                }
+                let none = HashMap::new();
+                let extra = performed
+                    .notification()
+                    .map(|notification| notification.extra())
+                    .unwrap_or(&none);
+                open_notification(&handle, extra);
+            })?;
             let url = WebviewUrl::External(backend_url);
 
             WebviewWindowBuilder::new(app, "main", url)

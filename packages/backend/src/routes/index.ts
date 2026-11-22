@@ -27,6 +27,7 @@ import { registerAttachmentRoutes } from "./attachments.js";
 import { registerClientTelemetryRoutes } from "./client-telemetry.js";
 import { registerCodeReviewRoutes } from "./code-reviews.js";
 import { registerSocketRoutes } from "./sockets.js";
+import { registerNotificationRoutes } from "./notifications.js";
 
 export type ProjectRouteContext = RouteContext & { project: ProjectModel };
 
@@ -64,6 +65,7 @@ export function buildRouter() {
   registerNodeFileRoutes(router);
   registerSkillRoutes(router);
   registerSettingsRoutes(router);
+  registerNotificationRoutes(router);
   registerModelsRoutes(router);
   registerExtensionRoutes(router);
   router.group(API.auth, (r) => {

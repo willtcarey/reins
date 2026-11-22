@@ -22,6 +22,7 @@ import { ProjectFiles } from "./project-files.js";
 import { ProjectsStore } from "./projects-store.js";
 import { SessionCache } from "./session-cache.js";
 import { SettingsStore } from "./settings-store.js";
+import { NotificationDevice, detectPlatform, documentPageState } from "../notifications.js";
 
 export type AppStoreListener = () => void;
 
@@ -74,6 +75,8 @@ export class AppStore {
   readonly sendHandoff = new SendHandoff();
   /** The skills of each location, for the composers' `/name` suggestions. */
   readonly locationSkills = new LocationSkills();
+  /** This page as a notification device, and what it tells the server of itself (`app-shell` follows the page). */
+  readonly notifications: NotificationDevice;
 
   connected = false;
 
@@ -95,7 +98,8 @@ export class AppStore {
     this.sessionOperations = new SessionOperations({ conversations: this.activeConversationsStore });
     this.projectsStore = new ProjectsStore(this.sessionCache, client);
     this.nodesStore = new NodesStore(client);
-    this.settingsStore = new SettingsStore(this.nodesStore, this.extensionHost, this.sidebar, client, builtInExtensions);
+    this.notifications = new NotificationDevice(client, api.notifications, detectPlatform, documentPageState());
+    this.settingsStore = new SettingsStore(this.nodesStore, this.extensionHost, this.sidebar, client, builtInExtensions, this.notifications);
     this.files = new ProjectFiles(client, this.sessionCache, this.nodesStore);
 
     this.unsubscribers = [

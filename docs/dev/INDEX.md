@@ -28,6 +28,7 @@
 | [testing-structure.md](testing-structure.md) | all | Test organization convention: mirror source/app folder structure |
 | [code-style.md](code-style.md) | all | Repo-wide code and documentation style conventions |
 | [pwa.md](pwa.md) | frontend | PWA manifest, service worker, icons |
+| [notifications.md](notifications.md) | backend/frontend/tauri | Notifications: devices, Web Push (RFC 8291/8292 over WebCrypto), the in-use rule, default events, clearing on read, the service worker and the Tauri plugin |
 | [reactive-controllers.md](reactive-controllers.md) | frontend | Using Lit Reactive Controllers to extract testable logic from components |
 | [tool-renderers.md](tool-renderers.md) | frontend | Tool renderer registry, per-tool rendering tiers, adding new renderers |
 | [lit-conventions.md](lit-conventions.md) | frontend | Lit gotchas: cross-component template `this` binding, conventions |

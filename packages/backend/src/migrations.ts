@@ -888,6 +888,41 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   ],
+  [
+    // Notifications (docs/dev/notifications.md): the browsers and apps that turned them on, the notifications
+    // each was sent (by tag; `cleared` once its session was read, until the device is told), and the server's
+    // VAPID key pair, its private key encrypted with the server's key. A Web Push device whose push service
+    // said its subscription is gone keeps its row with no subscription, until it turns notifications on again.
+    "068_notifications",
+    `CREATE TABLE notification_devices (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('webpush', 'tauri')),
+      enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+      endpoint TEXT,
+      p256dh TEXT,
+      auth TEXT,
+      origin TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+      CHECK ((endpoint IS NULL) = (p256dh IS NULL) AND (endpoint IS NULL) = (auth IS NULL)),
+      CHECK (kind = 'webpush' OR endpoint IS NULL)
+    );
+    CREATE TABLE notification_outbox (
+      device_id TEXT NOT NULL REFERENCES notification_devices(id) ON DELETE CASCADE,
+      tag TEXT NOT NULL,
+      url TEXT NOT NULL,
+      message TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('pending', 'delivered', 'cleared')),
+      queued_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+      PRIMARY KEY (device_id, tag)
+    );
+    CREATE INDEX idx_notification_outbox_tag ON notification_outbox(tag);
+    CREATE TABLE notification_vapid_keys (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      public_key TEXT NOT NULL,
+      private_key TEXT NOT NULL
+    );`,
+  ],
 ];
 
 /** Applies those of `migrations` (all of them by default; a test may stop earlier) not applied yet, in order. */

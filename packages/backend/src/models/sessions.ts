@@ -53,6 +53,7 @@ import { sessionActivity } from "./session-activity.js";
 import { latestSettlement, sessionRuns, type SessionWaitResult } from "../sessions/session-runs.js";
 import { requestSessionMove, sessionMoveTargets, type SessionMoveTarget } from "../sessions/session-ownership.js";
 import { closeSessionRuntime, liveSessionRuntime, withSessionRuntime } from "../session-runtime/live.js";
+import { Notifications } from "../notifications/notifications.js";
 
 export interface SetSessionModelParams {
   sessionId: string;
@@ -618,6 +619,7 @@ export class Sessions {
     const activityState = unread ? "finished" : null;
     if (row.activity_state === activityState || (!unread && row.activity_state === "running")) return;
     this.updateActivityState(sessionId, activityState);
+    if (!unread) new Notifications(this.state.process).clearSession(sessionId);
   }
 
 

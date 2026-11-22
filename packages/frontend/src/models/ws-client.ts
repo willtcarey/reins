@@ -9,6 +9,8 @@
 // ---- Types ----------------------------------------------------------------
 
 import type { NodeView } from "@backend/models/node.js";
+import type { DeviceNotification } from "@backend/notifications/notifications.js";
+import type { BrowserPresence } from "@backend/state.js";
 import type { ChatEvent } from "./chat-state.js";
 import { streamingTelemetry } from "./streaming-telemetry.js";
 
@@ -29,7 +31,16 @@ export type InboundMessage =
   /** A backend extension's own message, under its name: its frontend part tells its messages apart. */
   | { type: "extension"; extension: string; message: object }
   /** An extension was added, reloaded or removed, or the server loaded them: read the report again. */
-  | { type: "extensions_changed" };
+  | { type: "extensions_changed" }
+  /** Notifications with these tags were cleared (their session was read): close those this device shows. */
+  | { type: "notifications_cleared"; tags: string[] }
+  /** A notification for this page's Tauri device, which it shows natively. */
+  | { type: "notification"; notification: DeviceNotification };
+
+/** What the page sends: the heartbeat, and what it says of itself for notifications (docs/dev/notifications.md). */
+export type OutboundMessage =
+  | { type: "ping" }
+  | ({ type: "presence"; idleMs: number } & Omit<BrowserPresence, "lastInputAt">);
 
 export type InboundMessageKind = InboundMessage["type"];
 export type InboundMessageOf<K extends InboundMessageKind> = Extract<InboundMessage, { type: K }>;
@@ -57,6 +68,8 @@ export function dispatchInboundMessage(handlers: InboundMessageHandlers, message
     case "node_removed": handlers.node_removed?.(message); break;
     case "extension": handlers.extension?.(message); break;
     case "extensions_changed": handlers.extensions_changed?.(message); break;
+    case "notifications_cleared": handlers.notifications_cleared?.(message); break;
+    case "notification": handlers.notification?.(message); break;
   }
 }
 
@@ -64,6 +77,8 @@ export function dispatchInboundMessage(handlers: InboundMessageHandlers, message
 
 export interface IAppClient extends InboundEventSource {
   connect(): void;
+  /** Sends now if connected; dropped otherwise (a sender sends again when it reconnects). */
+  send(message: OutboundMessage): void;
   disconnect(): void;
   readonly isConnected: boolean;
   onConnection(listener: ConnectionListener): () => void;
@@ -156,13 +171,17 @@ export class AppClient implements IAppClient {
     this.ws = ws;
   }
 
+  send(message: OutboundMessage): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(message));
+  }
+
   // ---- Heartbeat -----------------------------------------------------------
 
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.heartbeatInterval = setInterval(() => {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.ws.send(JSON.stringify({ type: "ping" }));
+        this.send({ type: "ping" });
         this.heartbeatTimeout = setTimeout(() => {
           // No pong received — connection is dead, force close
           if (this.ws) {

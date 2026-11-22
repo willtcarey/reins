@@ -33,6 +33,8 @@ import type { TelemetryEvent } from "@reins/telemetry";
 import type { SessionAttachmentInfo } from "@reins/backend/session-attachments-store.js";
 import type { AnySettingEntry } from "@reins/backend/settings-store.js";
 import type { TaskRow } from "@reins/backend/task-store.js";
+import type { DeviceKind, NotificationDevice } from "@reins/backend/notifications/notification-store.js";
+import type { PushSubscriptionInfo } from "@reins/backend/notifications/web-push.js";
 
 type FetchTransport = (input: string, init?: RequestInit) => Promise<Response>;
 /** A fetch that reports upload progress as it sends the body. */
@@ -208,6 +210,20 @@ export class ReinsClient {
     list: (keys: readonly string[], options?: RequestOptions) => this.json<AnySettingEntry[]>("GET", this.repeatedQuery("/api/settings", "key", keys), undefined, options),
     put: (key: string, body: unknown, options?: RequestOptions) => this.json<void>("PUT", `/api/settings/${this.segment(key)}`, body, options),
     delete: (key: string, options?: RequestOptions) => this.none("DELETE", `/api/settings/${this.segment(key)}`, undefined, options),
+  };
+
+  /** This browser's or app's notifications, and the devices that turned them on (docs/features/notifications.md). */
+  readonly notifications = {
+    vapidKey: (options?: RequestOptions) => this.json<{ publicKey: string }>("GET", "/api/notifications/vapid-key", undefined, options),
+    devices: (options?: RequestOptions) => this.json<NotificationDevice[]>("GET", "/api/notifications/devices", undefined, options),
+    register: (input: { name: string; kind: DeviceKind; subscription?: PushSubscriptionInfo }, options?: RequestOptions) => this.json<NotificationDevice>("POST", "/api/notifications/devices", input, options),
+    update: (id: string, input: { name?: string; enabled?: boolean; subscription?: PushSubscriptionInfo }, options?: RequestOptions) => this.json<NotificationDevice>("PATCH", `/api/notifications/devices/${this.segment(id)}`, input, options),
+    remove: (id: string, options?: RequestOptions) => this.none("DELETE", `/api/notifications/devices/${this.segment(id)}`, undefined, options),
+    test: (id: string, options?: RequestOptions) => this.json<{ delivered: boolean }>("POST", `/api/notifications/devices/${this.segment(id)}/test`, undefined, options),
+    /** The tags of the device's notifications whose sessions were read since it last asked: it closes them. */
+    cleared: (id: string, options?: RequestOptions) => this.json<{ tags: string[] }>("POST", `/api/notifications/devices/${this.segment(id)}/cleared`, undefined, options),
+    /** Clears a tag on every device: a click on its notification. */
+    clear: (tag: string, options?: RequestOptions) => this.json<{ cleared: boolean }>("POST", "/api/notifications/clear", { tag }, options),
   };
 
   readonly auth = {
