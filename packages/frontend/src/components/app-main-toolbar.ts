@@ -82,7 +82,7 @@ export class AppMainToolbar extends LitElement {
 
   override render() {
     return html`
-      <div class="h-[50px] flex items-center gap-1.5 border-b border-zinc-800/80 bg-zinc-900/80 px-2 py-1.5 overflow-hidden shrink-0">
+      <div class="h-[50px] flex items-center gap-1.5 border-b border-zinc-800/80 bg-zinc-900/80 pr-2 pl-[calc(0.5rem+var(--toolbar-controls-inset,0px))] py-1.5 overflow-hidden shrink-0">
         ${this.showSidebarButton ? html`
           <button
             class="p-2 rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/70 cursor-pointer shrink-0 transition-colors md:hidden"

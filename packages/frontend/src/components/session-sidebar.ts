@@ -116,9 +116,9 @@ export class SessionSidebar extends LitElement {
 
     return html`
       <div class=${shellClass}>
-        <div class="flex items-center border-b border-zinc-800/80 shrink-0 ${isCollapsed ? "justify-center" : "h-[50px] px-2 gap-1"}">
+        <div class="flex items-center border-b border-zinc-800/80 shrink-0 ${isCollapsed ? "justify-center" : "h-[50px] pr-2 pl-[calc(0.5rem+var(--window-controls-left))] gap-1"}">
           ${isCollapsed ? html`
-            <div class="flex flex-col items-center gap-1 py-1">
+            <div class="flex flex-col items-center gap-1 pb-1 pt-[calc(0.25rem+var(--window-controls-top))]">
               <button
                 class="relative p-2 text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors"
                 @click=${this.toggleCollapse}

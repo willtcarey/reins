@@ -16,6 +16,11 @@ import "./view-mount.js";
 import "./app-inspector.js";
 import "./session-sidebar.js";
 
+// iPad window controls cover the top-left corner (app.css --window-controls-left). The toolbar is there
+// on a phone-width layout, and its start is under them beside the 40px collapsed rail.
+const TOOLBAR_CONTROLS_INSET = "max-md:[--toolbar-controls-inset:var(--window-controls-left)]";
+const TOOLBAR_CONTROLS_INSET_BESIDE_RAIL = `${TOOLBAR_CONTROLS_INSET} md:[--toolbar-controls-inset:max(0px,calc(var(--window-controls-left)-40px))]`;
+
 @customElement("app-workspace")
 export class AppWorkspace extends LitElement {
   override createRenderRoot() {
@@ -233,6 +238,7 @@ export class AppWorkspace extends LitElement {
     const titled: MainTab[] = tabs.length > 1 ? tabs.map((view) => ({ view, title: views.titleOf(view, context) ?? view.view })) : [];
     return html`
       <app-main-toolbar
+        class=${this.layout.sessionsCollapsed ? TOOLBAR_CONTROLS_INSET_BESIDE_RAIL : TOOLBAR_CONTROLS_INSET}
         .tabs=${titled}
         .activeTab=${index}
         .pageTitle=${tab ? views.titleOf(tab, context) : null}

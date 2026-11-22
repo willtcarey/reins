@@ -143,7 +143,7 @@ export class AppInspector extends LitElement {
           role="tablist"
           aria-label="Inspector"
           data-swipe-surface
-          class="flex h-[50px] shrink-0 items-center gap-1 overflow-x-auto overscroll-x-contain border-b border-zinc-800/80 bg-zinc-900/80 px-2 [scrollbar-width:none]"
+          class="flex h-[50px] shrink-0 items-center gap-1 overflow-x-auto overscroll-x-contain border-b border-zinc-800/80 bg-zinc-900/80 px-2 max-md:pl-[calc(0.5rem+var(--window-controls-left))] [scrollbar-width:none]"
           @wheel=${this.scrollStrip}
         >
           ${this.tabs.map((tab) => this.renderTab(tab))}

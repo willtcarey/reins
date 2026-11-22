@@ -32,6 +32,41 @@ html, body {
   --layer-overlay: 50;
   --layer-palette: 60;
   --layer-toast: 70;
+
+  /* The space iPadOS window controls (close, minimise, tile) take at the window's top-left corner. */
+  --window-controls-left: 0px;
+  --window-controls-top: 0px;
+}
+
+/* iPadOS 26+ draws them over a Home Screen app's page, and gives the page no safe area for them.
+   device-width tells an iPad from an iPhone: the controls are iPad-only. */
+@media (display-mode: standalone) and (min-device-width: 700px) {
+  @supports (-webkit-touch-callout: none) {
+    :root {
+      --window-controls-left: 64px;
+      --window-controls-top: 44px;
+    }
+  }
+}
+
+/* iOS 26+ draws a blur over the top edge of a Home Screen web app, unless WebKit hit-tests an opaque
+   fixed element a few pixels inside that edge (WebKit bugs 301994, 325807). Our toolbars are
+   translucent, so this bar gives it one. It is the page colour, so it does not show; it must be
+   taller than 4px. -webkit-touch-callout keeps it to iOS. */
+.ios-top-edge {
+  display: none;
+}
+@media (display-mode: standalone) {
+  @supports (-webkit-touch-callout: none) {
+    .ios-top-edge {
+      display: block;
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: 8px;
+      background: #18181b;
+      z-index: var(--layer-sidebar);
+    }
+  }
 }
 
 :root.keyboard-open {

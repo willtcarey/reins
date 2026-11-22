@@ -218,7 +218,7 @@ export class ProjectHistory extends LitElement {
 
     return html`
       <main class="h-full overflow-y-auto bg-zinc-900 text-zinc-100" data-project-history>
-        <header class="sticky top-0 z-[var(--layer-content)] flex h-[50px] items-center gap-1.5 border-b border-zinc-800/80 bg-zinc-900/95 px-2 backdrop-blur">
+        <header class="sticky top-0 z-[var(--layer-content)] flex h-[50px] items-center gap-1.5 border-b border-zinc-800/80 bg-zinc-900/95 pr-2 pl-[calc(0.5rem+var(--window-controls-left))] backdrop-blur">
           <button
             class="shrink-0 cursor-pointer rounded-md p-2 text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-200"
             aria-label="Back"
