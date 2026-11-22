@@ -5,8 +5,9 @@
 import type { ServerProcess } from "../../state.js";
 import type { SessionHookTypes } from "./registry.js";
 import { checkOutTaskBranch } from "./task-branch.js";
+import { Notifications } from "../../notifications/notifications.js";
 
 export const coreSessionHooks = (serverProcess: ServerProcess): { [K in keyof SessionHookTypes]: readonly SessionHookTypes[K][] } => ({
   beforeRun: [run => checkOutTaskBranch(serverProcess, run)],
-  onSettled: [],
+  onSettled: [settled => void new Notifications(serverProcess).sessionSettled(settled)],
 });

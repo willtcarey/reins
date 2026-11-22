@@ -72,7 +72,7 @@ export async function start(serverProcess: ServerProcess, { recoverRuns = false 
   }
   return {
     fetch: (req, bunServer) => handleFetch(state, req, bunServer),
-    message: (ws, message) => handleWsMessage(ws, message),
+    message: (ws, message) => handleWsMessage(state.process.browsers, ws, message, () => app.presenceChanged?.()),
     async stop() {
       unregister();
       app.stop();

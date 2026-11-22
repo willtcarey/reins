@@ -6,6 +6,7 @@ Open settings with the gear in the sidebar. Settings is a full page with section
 
 - **Models**: the default, utility and decision models, and the providers that supply them.
 - **Nodes**: the machines where sessions work, on projects' files.
+- **Notifications**: turn notifications on for this device, the devices that get them, and which events notify ([notifications.md](notifications.md)).
 - **Sidebar**: the sidebar's sections, their order and which are shown ([sidebar.md](sidebar.md) *Settings → Sidebar*).
 - **Extensions**: every extension, where it came from, whether it loaded, what it registered and what it stores, with Turn off and Turn on for each, and Reload and Remove for those you added ([extensions.md](extensions.md)).
 - Then one section for each extension that has settings, by name. Today that is **MCP**: remote MCP servers, their sign-in, status and tools ([mcp-servers.md](mcp-servers.md)).

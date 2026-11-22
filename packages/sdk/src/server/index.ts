@@ -66,6 +66,8 @@ export interface ServerSdk {
   /** Nodes: the machines sessions work on, and files and commands on them. Call its methods on it, as for `sessions`. */
   readonly nodes: Nodes;
   readonly ui: Ui;
+  /** Notifications to the user's devices. */
+  readonly notifications: Notifications;
   /** The AI providers and their models. */
   readonly models: Models;
   /** Code reviews: a calling session's only, so an extension is refused (`Reviews`). */
@@ -231,6 +233,8 @@ export interface SessionInfo {
    * its first ends. A message `send` gave a running session is handled before that run ends, so a new
    * `lastRunId` after a send means that the run which took the message has ended. */
   readonly lastRunId: string | null;
+  /** The Reins route that shows it (`/#/session/<id>`): a notification's `url`, a link. */
+  readonly url: string;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -910,6 +914,42 @@ export interface Images {
   generate(prompt: string, options?: { readonly model?: string; readonly images?: unknown; readonly size?: string; readonly count?: number; readonly parameters?: Readonly<Record<string, unknown>>; readonly signal?: AbortSignal }): Promise<{ model: string; images: ImageBlock[] }>;
   /** One per extension: a second throws while the first is registered. */
   registerProvider(provider: ImagesProvider): Disposer;
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+export interface NotificationOptions {
+  readonly title: string;
+  readonly body?: string;
+  /** The Reins route a click opens: `/` or `/#/…` (`/#/settings/nodes`, a session's `url`). Visiting it, or a
+   * route under it, clears the notification on every device (not `/`). By default `/`. */
+  readonly url?: string;
+  /** Replaces an earlier notification with the same tag; `clear(tag)` removes it. By default its url, so a
+   * page's later notification replaces its earlier one; for `/`, a new one each time. */
+  readonly tag?: string;
+}
+
+export interface NotificationResult {
+  /** How many devices it was given to. */
+  readonly delivered: number;
+  /** Why none was tried: Reins is in use on a device now. */
+  readonly skipped: "in-use" | null;
+  /** The user is at a computer with Reins behind: only that computer got it, and the other devices get it when
+   * the user leaves it, unless it is cleared first. */
+  readonly held: boolean;
+}
+
+export interface Notifications {
+  /** To every device that turned notifications on, unless Reins is in use on a device now (`skipped: "in-use"`).
+   * While the user is at a computer with Reins behind, only that computer gets it at once and the others when
+   * the user leaves it (`held`). Resolves once each device was tried; rejects for a blank title or an unknown
+   * session. */
+  send(notification: NotificationOptions): Promise<NotificationResult>;
+  /** Removes the notifications with this tag from every device and drops a pending copy, as reading a session
+   * does for its own. `cleared` is false when there was none to clear. */
+  clear(tag: string): Promise<{ cleared: boolean }>;
 }
 
 // ---------------------------------------------------------------------------

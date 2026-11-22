@@ -14,6 +14,7 @@
 import type { AgentRuntimeEvent, ImageReferenceBlock } from "../session-runtime/events.js";
 import type { ServerProcess } from "../state.js";
 import type { NodeView } from "./node.js";
+import type { DeviceNotification } from "../notifications/notifications.js";
 // ---------------------------------------------------------------------------
 // Message types
 // ---------------------------------------------------------------------------
@@ -36,7 +37,11 @@ export type ServerMessage =
   | { type: "extension"; extension: string; message: object }
   /** An extension was added, reloaded or removed, or the app loaded them: browsers read the
    * report again and load each frontend part whose build changed. */
-  | { type: "extensions_changed" };
+  | { type: "extensions_changed" }
+  /** Notifications with these tags were cleared (their session was read): each page closes those its device shows. */
+  | { type: "notifications_cleared"; tags: string[] }
+  /** To the sockets of one Tauri device only, never broadcast: a notification it shows (`notifications/notifications.ts`). */
+  | { type: "notification"; notification: DeviceNotification };
 
 // ---------------------------------------------------------------------------
 // Broadcast function

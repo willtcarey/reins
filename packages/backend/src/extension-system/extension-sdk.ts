@@ -20,6 +20,7 @@ import { PROJECTS, TASKS } from "../sdk-host/projects.js";
 import { NODES } from "../sdk-host/nodes.js";
 import { IMAGES } from "../sdk-host/images.js";
 import { DECISIONS } from "../sdk-host/decisions.js";
+import { NOTIFICATIONS } from "../sdk-host/notifications.js";
 import { UI } from "../sdk-host/ui.js";
 import { MODELS } from "../sdk-host/models.js";
 import { REVIEWS } from "../sdk-host/reviews.js";
@@ -85,6 +86,7 @@ export function createExtensionSdk({ name, storage: { dataDir, db }, host, app, 
       processes: () => processes.processes(),
       stop: (node: string, key: string) => processes.stop(node, key),
     }),
+    notifications: Object.freeze(bind(NOTIFICATIONS.methods, context)),
     ui: Object.freeze(bind(UI.methods, context)),
     models: Object.freeze(bind(MODELS.methods, context)),
     reviews: Object.freeze(bind(REVIEWS.methods, context)),

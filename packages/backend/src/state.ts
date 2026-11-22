@@ -61,10 +61,29 @@ export interface UpgradeServer {
   upgrade(request: Request, options: { data: UpgradeData }): boolean;
 }
 
-/** A browser connection as the process registers it (`server-process.ts`). */
+/** A browser connection as the process registers it (`server-process.ts`). `presence` is what the page last
+ * said of itself (`notifications/presence.ts`), kept here so that it outlives a reload with the socket. */
 export interface WsClient {
   ws: WebSocketLike;
+  presence?: BrowserPresence;
 }
+
+/** What a page says of itself over its socket: the notification device it is (null when it has turned none
+ * on), whether the user is using it or at its computer, the route it shows, and when the user last gave input
+ * there (docs/dev/notifications.md *The in-use rule*). */
+export interface BrowserPresence {
+  deviceId: string | null;
+  level: PresenceLevel;
+  /** `/` or `/#/…`, as a notification's `url`. */
+  url: string;
+  /** The last input on that page, or on its computer in any app for the desktop app (server time, ms). */
+  lastInputAt: number;
+}
+
+/** `using`: Reins is in front on that page and was used lately. `here`: the user is at that computer in
+ * another app (only the desktop app can tell). `away`: neither. */
+export const PRESENCE_LEVELS = ["using", "here", "away"] as const;
+export type PresenceLevel = typeof PRESENCE_LEVELS[number];
 
 /** A node connection as the process owner's listener accepts it: an NDJSON Unix socket in production,
  * an in-memory socket in tests. */
@@ -178,9 +197,13 @@ export interface App {
   /** The extension's session kind stored as `name` (`<extension>/<name>`), or why it has none now (its
    * extension turned off, gone, or not registering it). Optional, as `sessionSettled`. */
   findSessionKind?(name: string): Promise<{ kind: ExtensionSessionKind } | { missing: string }>;
-  /** A run of a session an extension started ended, its end recorded: tells that extension's settlement
-   * listeners (`reins.sessions.onSettled`). Optional: a runtime on newer code may call an app on older code. */
+  /** A run of any session ended, its end recorded: runs Reins' own `onSettled` hooks, then the settlement
+   * listeners (`reins.sessions.onSettled`) of the extension that started it. Optional: a runtime on newer code
+   * may call an app on older code. */
   sessionSettled?(notice: SessionSettledNotice): void;
+  /** A page's presence changed or its socket closed: notifications held while the user was at a computer may
+   * go to the other devices now (docs/dev/notifications.md *The in-use rule*). Optional, as `sessionSettled`. */
+  presenceChanged?(): void;
   /** Runs this app's extensions' hooks before a run of `sessionId` (`reins.sessions.beforeRun`): the input that
    * replaces the run's (null: keep it). Rejects with the message a hook threw. Optional, as `sessionSettled`. */
   beforeRun?(run: BeforeRunCall): Promise<RunInput | null>;
@@ -198,9 +221,10 @@ export interface BeforeRunCall {
   signal: AbortSignal;
 }
 
-/** A run's end as an extension hears of it, for the extension that started the session. */
+/** A run's end, for Reins' own `onSettled` hooks (the default notifications) and those of the extension that
+ * started the session (null: none did). */
 export interface SessionSettledNotice {
-  extension: string;
+  extension: string | null;
   sessionId: string;
   status: "completed" | "failed" | "cancelled";
   result: string | null;
@@ -302,6 +326,8 @@ export interface ServerProcess {
   /** Sends a serialized frame to every browser connection (the process registers them: they outlive
    * apps). Typed messages: `createBroadcast` (`models/broadcast.ts`). */
   broadcast(frame: string): void;
+  /** The browser connections open now, each with what its page last said of itself. */
+  readonly browsers: ReadonlySet<WsClient>;
   readonly sessions: OpenSessions;
   /** The credential store's per-provider locks. */
   readonly credentialLocks: CredentialLocks;

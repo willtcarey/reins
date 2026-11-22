@@ -28,6 +28,7 @@ import "./decision-model-section.js";
 import "./nodes-section.js";
 import "./extensions-section.js";
 import "./sidebar-section.js";
+import "./notifications-section.js";
 import "./extension-details.js";
 import "../view-mount.js";
 
@@ -106,6 +107,20 @@ const NODES_SECTION: SectionDefinition = {
   render: (store) => html`<settings-nodes-section .store=${store.nodesStore}></settings-nodes-section>`,
 };
 
+const NOTIFICATIONS_SECTION: SectionDefinition = {
+  id: "notifications",
+  label: "Notifications",
+  description: "Notifications on your phone and the desktop app when a session finishes or fails while you are away.",
+  load: async (store) => {
+    try {
+      await store.notificationsStore?.load();
+    } catch (error) {
+      showToast(`Failed to load notifications: ${error instanceof Error ? error.message : String(error)}`, "error");
+    }
+  },
+  render: (store) => html`<settings-notifications-section .store=${store.notificationsStore}></settings-notifications-section>`,
+};
+
 /** The sidebar's sections: their order, and which are on. */
 const SIDEBAR_SECTION: SectionDefinition = {
   id: "sidebar",
@@ -134,7 +149,7 @@ const EXTENSIONS_SECTION: SectionDefinition = {
   render: (store) => html`<settings-extensions-section .store=${store.extensionsStore}></settings-extensions-section>`,
 };
 
-const SECTIONS: readonly SectionDefinition[] = [MODELS_SECTION, NODES_SECTION, SIDEBAR_SECTION, EXTENSIONS_SECTION];
+const SECTIONS: readonly SectionDefinition[] = [MODELS_SECTION, NODES_SECTION, NOTIFICATIONS_SECTION, SIDEBAR_SECTION, EXTENSIONS_SECTION];
 
 /** The sections shown before the Extensions heading; the Extensions section leads the rows under it. */
 const GENERAL_SECTIONS = SECTIONS.filter((section) => section !== EXTENSIONS_SECTION);

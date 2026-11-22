@@ -48,7 +48,16 @@ Downloads open a native save dialog instead of silently saving to the default do
 
 The Tauri window disables Tauri's native drag/drop handler so the loaded web app receives standard browser `DataTransfer.files` events when images are dropped onto the composer. This keeps chat image attachment drag/drop behavior consistent with the browser build. Normal file inputs use the system webview's native picker.
 
-The frontend does not call the legacy macOS shell's notification bridge. The Tauri wrapper therefore preserves current web notification behavior but does not add a native notification plugin or remote-page IPC access.
+## Notifications
+
+macOS's WKWebView in Tauri has neither the web `Notification` API nor Web Push, so the app shows Reins' notifications natively with `tauri-plugin-notification` ([notifications.md](notifications.md); user doc [features/notifications.md](../features/notifications.md)).
+
+- **The contract:** the page detects the app (`window.__TAURI_INTERNALS__`), registers a `tauri` device, and calls `plugin:notification|notify` with `{ title, body?, extra: { url, tag } }` for each `notification` frame the server sends that device over the page's socket. It calls `is_permission_granted` and `request_permission` too (the plugin's init script calls the first at each load).
+- **Idle time:** the app's own command `system_idle_seconds` gives the seconds since the last input in any app (CoreGraphics' `CGEventSourceSecondsSinceLastEventType`, combined session state, any event type; `null` off macOS). It needs no Accessibility or Input Monitoring permission. The page polls it for the `here` presence level, so the phone waits while the user is at the Mac ([notifications.md](notifications.md) *The in-use rule*). An app command is denied to a remote page unless a capability names it: `build.rs` declares it in the app manifest, which makes the `allow-system-idle-seconds` permission.
+- **The capability:** the page is a remote URL, so no capability in `capabilities/` applies to it. `main.rs` adds one at startup (`notification_capability`: `CapabilityBuilder`, `app.add_capability`) for the `main` window, `remote` the backend URL's **origin** as resolved at startup (Tauri's URL pattern with any path, query and hash), `local: false`, and only `notification:allow-is-permission-granted`, `allow-request-permission`, `allow-notify` and the app's `allow-system-idle-seconds`. It is built from the resolved backend URL, not a pattern in the config, so a runtime `REINS_BACKEND_URL` gets the same and no other origin. Any other origin, and any other command (core or plugin), is refused.
+- **Clicks:** the plugin reports a click on a notification on macOS (`tap`) to Rust handlers (`on_action`, which also makes the plugin track the notifications it shows). The handler unminimizes, shows and focuses the window, then dispatches `reins:notification-click` with `{ url, tag }` (from the notification's `extra`) on the page, which navigates without a reload (`followPage`) and clears the tag on the other devices.
+- **Limits:** notifications arrive only while the app runs (hidden or minimized too), as they come over its socket; none after it quits. The plugin cannot remove a shown notification on macOS, so reading a session elsewhere leaves the app's notification in Notification Centre. In `tauri dev` the plugin sends as Terminal (`tauri::is_dev()`); a release build sends as `net.reins.app`, the bundle identifier, and macOS asks permission at its first notification.
+- **Presence:** the wrapper's focus events (`WindowEvent::Focused`, above) dispatch `visibilitychange`; the page reads `document.hasFocus()` for the in-use rule, as the assignment to `document.visibilityState` there has no effect.
 
 ## Packaging
 
@@ -97,5 +106,4 @@ Before distributing the wrapper broadly:
 - narrow the permissive CSP and macOS ATS settings while retaining an explicit way to connect to approved HTTP development backends;
 - disable release devtools unless they are deliberately required;
 - add an updater and release-channel process if automatic desktop updates are desired;
-- add a Tauri notification plugin only if the frontend gains a concrete native-notification contract; and
 - validate and package Windows/Linux targets in platform-specific CI before claiming support.

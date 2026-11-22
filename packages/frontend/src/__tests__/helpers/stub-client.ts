@@ -5,6 +5,7 @@ import {
   type IAppClient,
   type InboundMessage,
   type InboundMessageHandlers,
+  type OutboundMessage,
 } from "../../models/ws-client.js";
 
 export class StubClient implements IAppClient {
@@ -28,6 +29,9 @@ export class StubClient implements IAppClient {
   fireConnection(connected: boolean): void {
     for (const listener of this.connectionListeners) listener(connected);
   }
+
+  readonly sent: OutboundMessage[] = [];
+  send(message: OutboundMessage): void { this.sent.push(message); }
 
   connect() {}
   disconnect() {}

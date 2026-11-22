@@ -31,6 +31,10 @@ export const SETTINGS_SCHEMA = {
   /** An ID from `reins.decisions.list()`: the model `reins.decisions.classify` uses when given none. */
   decision_model: Type.String({ minLength: 1 }),
   sidebar_sections: SidebarSectionsSettingSchema,
+  /** Notify when a top-level session's run completes and leaves it unread (on unless set false). */
+  notify_session_finished: Type.Boolean(),
+  /** Notify when a top-level session's run fails (on unless set false). */
+  notify_session_failed: Type.Boolean(),
 } as const;
 
 type SettingsSchema = typeof SETTINGS_SCHEMA;

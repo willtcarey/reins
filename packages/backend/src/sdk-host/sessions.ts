@@ -7,6 +7,7 @@
  * hooks (`beforeRun`, `onSettled`) are `sessions/hooks/`'s.
  */
 
+import { sessionUrl } from "../app-urls.js";
 import { Type } from "@sinclair/typebox";
 import type { MessageContent, MessageMetadata, ScriptNamespace, SessionInfo, SessionStartOptions } from "@reins/sdk/server";
 import { getDb } from "../app-globals.js";
@@ -79,6 +80,7 @@ export const SessionSchema = Type.Object({
   kind: Type.String({ description: "How it runs, fixed when it was created: \"agent\" (Reins' agent, the sessions scripts start), a kind of Reins' own, or an extension's, \"<extension>/<name>\"." }),
   lastRunStartedAt: Type.Union([Type.String(), Type.Null()], { description: "When its latest run started; null before its first." }),
   lastRunId: Type.Union([Type.String(), Type.Null()], { description: "Its latest ended run, an opaque ID to compare; null before its first ends." }),
+  url: Type.String({ description: "The Reins route that shows it, /#/session/<id>: a notification's url." }),
   createdAt: Type.String(),
   updatedAt: Type.String(),
 });
@@ -343,6 +345,7 @@ export function sessionInfo(context: CallContext, row: SessionRow): SessionInfo 
     kind: row.kind,
     lastRunStartedAt: lastRunStartedAt(row.id),
     lastRunId: latestSettlement(row.id)?.operationId ?? null,
+    url: sessionUrl(row.id),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

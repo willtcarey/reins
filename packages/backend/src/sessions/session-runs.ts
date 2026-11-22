@@ -78,12 +78,13 @@ export async function runSettled(serverProcess: ServerProcess, { sessionId, runI
     updateActivityState(sessionId, activityState);
   })();
   notifyUpdated(serverProcess, sessionId);
-  if (session.source_extension) tellExtension(serverProcess, session.source_extension, sessionId, tipId, outcome);
+  tellSettled(serverProcess, session.source_extension, sessionId, tipId, outcome);
 }
 
-/** Tells the extension that started the session how its run ended, with its final reply (on the run's
- * `tipId` branch), through the current app; none during a reload's gap. Never fails the settlement. */
-function tellExtension(serverProcess: ServerProcess, extension: string, sessionId: string, tipId: string | null, outcome: RunSettlement): void {
+/** Tells the current app's `onSettled` hooks how the run ended, with its final reply (on the run's `tipId`
+ * branch): Reins' own, and those of the extension that started the session; none during a reload's gap. Never
+ * fails the settlement. */
+function tellSettled(serverProcess: ServerProcess, extension: string | null, sessionId: string, tipId: string | null, outcome: RunSettlement): void {
   const app = serverProcess.app;
   if (!app?.sessionSettled) return;
   try {
@@ -94,7 +95,7 @@ function tellExtension(serverProcess: ServerProcess, extension: string, sessionI
         : { status: "cancelled" as const, result: null, error: outcome.error?.message ?? null };
     app.sessionSettled({ extension, sessionId, ...ended });
   } catch (failure) {
-    logger.error(`Failed to tell extension ${extension} that session ${sessionId}'s run ended:`, failure);
+    logger.error(`Failed to tell the onSettled hooks that session ${sessionId}'s run ended:`, failure);
   }
 }
 
