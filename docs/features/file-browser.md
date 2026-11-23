@@ -68,7 +68,7 @@ The browser shows the selected file in the **file viewer**, the same one an Insp
 - **Binary detection** — binary files show a size message instead of content
 - **Image preview** — `.png`, `.jpg`, `.gif`, `.svg`, `.webp` files render inline
 - **PDF preview** — `.pdf` files render in an embedded viewer
-- **Markdown preview** — markdown files have a code/preview toggle
+- **Markdown preview** — markdown files have a code/preview toggle. Copying from the preview copies the formatting (headings, bold, lists, links, tables) without the dark theme, so a draft pastes into an email as normal text.
 - **HTML preview** — `.html`, `.htm`, and `.xhtml` files have a Code/Preview toggle. Code remains the default tab. Preview renders in a sandboxed iframe; inline scripts can run, while forms and navigation are blocked.
 
 ### HTML Preview Limitations
