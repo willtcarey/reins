@@ -6,6 +6,7 @@ import { makeRequest } from "../helpers/request.js";
 import { createAppState, useLoopbackState } from "../helpers/app-state.js";
 import { useTestRepo, commitFile, git } from "../helpers/test-repo.js";
 import { buildRouter } from "../../routes/index.js";
+import { MAX_RANGE_BYTES } from "../../routes/files.js";
 import { SEEDED_NODE_ID } from "../helpers/loopback-node.js";
 import { getDb } from "../../app-globals.js";
 import { findSource, setNodeRemoved } from "../../node-store.js";
@@ -16,6 +17,29 @@ function onePixelPng(): Uint8Array {
   const fileBytes = readFileSync(join(import.meta.dir, "..", "fixtures", "one-pixel.png"));
   const bytes = new Uint8Array(new ArrayBuffer(fileBytes.byteLength));
   bytes.set(fileBytes);
+  return bytes;
+}
+
+const fromHex = (hex: string) => Uint8Array.from(hex.match(/../g)!, (byte) => parseInt(byte, 16));
+
+/** The first bytes of small files ffmpeg wrote, enough for libmagic to tell their type. */
+const MEDIA_PREFIXES = {
+  mp4: "000000206674797069736f6d0000020069736f6d69736f32617663316d70343100000008667265650000a3216d646174",
+  mov: "000000146674797071742020000002007174202000000008776964650000a3216d646174",
+  m4a: "0000001c667479704d344120000002004d34412069736f6d69736f320000000866726565000066c46d646174",
+  mp3: "49443304000000000023545353450000000f0000034c61766636322e31322e3130300000000000000000000000fffb40c0",
+  wav: "52494646de09040057415645666d7420100000000100010044ac000088580100020010004c4953541a000000494e464f",
+  // libmagic cannot tell an Ogg Theora/VP8 video from its first bytes.
+  ogv: "4f67675300020000000000000000f1f854f70000000051d6ac00011a4f56503830010100014000f000000100000100",
+  mkv: "1a45dfa3a34286810142f7810142f2810442f381084282886d6174726f736b614287810442858102185380670100",
+} as const;
+
+const bytesOf = async (res: Response): Promise<Uint8Array> => new Uint8Array(await res.arrayBuffer());
+
+/** A video file of `size` bytes: an MP4 header, then a pattern that tells each byte's offset. */
+function videoBytes(size: number): Uint8Array {
+  const bytes = new Uint8Array(size).map((_, i) => i % 251);
+  bytes.set(fromHex(MEDIA_PREFIXES.mp4));
   return bytes;
 }
 
@@ -163,6 +187,26 @@ describe("node file routes", () => {
       expect(await kind("path=data.bin")).toBe("binary");
       // A download names the file's kind too, whatever its body.
       expect(await kind("path=data.bin&download=1")).toBe("binary");
+    });
+
+    test("previews video and audio, as the MIME types browsers play", async () => {
+      const files = {
+        "clip.mp4": [MEDIA_PREFIXES.mp4, "video/mp4"],
+        "clip.m4v": [MEDIA_PREFIXES.mp4, "video/mp4"],
+        "clip.mov": [MEDIA_PREFIXES.mov, "video/quicktime"],
+        "clip.ogv": [MEDIA_PREFIXES.ogv, "video/ogg"],
+        "clip.mkv": [MEDIA_PREFIXES.mkv, "video/x-matroska"],
+        "song.mp3": [MEDIA_PREFIXES.mp3, "audio/mpeg"],
+        "song.m4a": [MEDIA_PREFIXES.m4a, "audio/mp4"],
+        "song.wav": [MEDIA_PREFIXES.wav, "audio/wav"],
+      } as const;
+      for (const [name, [hex]] of Object.entries(files)) writeFileSync(join(repo.dir, name), fromHex(hex));
+
+      for (const [name, [, mimeType]] of Object.entries(files)) {
+        const res = await router.handle(makeRequest("GET", nodeFiles("/content", `path=${name}`)), state);
+        expect({ name, kind: res!.headers.get("X-Reins-Content-Kind"), type: res!.headers.get("Content-Type") })
+          .toEqual({ name, kind: "preview", type: mimeType });
+      }
     });
 
     test("returns a working-tree file longer than the bytes sniffed for its type whole", async () => {
@@ -331,6 +375,101 @@ describe("node file routes", () => {
       const body = await res!.text();
       expect(body).toContain("Binary file (2.0 MB)");
       expect(body.length).toBeLessThan(100);
+    });
+
+    // ---- Range requests ----------------------------------------------------
+
+    describe("with a Range header", () => {
+      const SIZE = 20_000;
+      const bytes = videoBytes(SIZE);
+      const get = (query: string, range?: string) =>
+        router.handle(makeRequest(nodeFiles("/content", query), range ? { headers: { Range: range } } : {}), state).then((res) => res!);
+
+      beforeEach(() => writeFileSync(join(repo.dir, "clip.mp4"), bytes));
+
+      test("a whole file says ranges can be asked for", async () => {
+        const res = await get("path=clip.mp4");
+
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Accept-Ranges")).toBe("bytes");
+        expect(res.headers.get("Content-Length")).toBe(String(SIZE));
+      });
+
+      test("answers the bytes asked for as partial content, as Safari asks before it plays a video", async () => {
+        const res = await get("path=clip.mp4", "bytes=0-1");
+
+        expect(res.status).toBe(206);
+        expect(Object.fromEntries(["Content-Range", "Content-Length", "Content-Type", "Accept-Ranges", "X-Reins-Content-Kind", "Cache-Control"]
+          .map((name) => [name, res.headers.get(name)]))).toEqual({
+          "Content-Range": `bytes 0-1/${SIZE}`,
+          "Content-Length": "2",
+          "Content-Type": "video/mp4",
+          "Accept-Ranges": "bytes",
+          "X-Reins-Content-Kind": "preview",
+          "Cache-Control": "no-cache, no-store",
+        });
+        expect(await bytesOf(res)).toEqual(bytes.slice(0, 2));
+      });
+
+      test("an open-ended range, a suffix, and an end beyond the file", async () => {
+        for (const [range, start, end] of [["bytes=15000-", 15_000, SIZE - 1], ["bytes=-100", SIZE - 100, SIZE - 1], ["bytes=19990-30000", 19_990, SIZE - 1]] as const) {
+          const res = await get("path=clip.mp4", range);
+          expect(res.status).toBe(206);
+          expect(res.headers.get("Content-Range")).toBe(`bytes ${start}-${end}/${SIZE}`);
+          expect(res.headers.get("Content-Length")).toBe(String(end - start + 1));
+          expect(await bytesOf(res)).toEqual(bytes.slice(start, end + 1));
+        }
+      });
+
+      test("a long range is answered in part, with its length, as players then ask for the rest", async () => {
+        const large = videoBytes(MAX_RANGE_BYTES + 1000);
+        writeFileSync(join(repo.dir, "large.mp4"), large);
+
+        const res = await get("path=large.mp4", "bytes=500-");
+
+        expect(res.status).toBe(206);
+        expect(res.headers.get("Content-Range")).toBe(`bytes 500-${500 + MAX_RANGE_BYTES - 1}/${large.length}`);
+        expect(res.headers.get("Content-Length")).toBe(String(MAX_RANGE_BYTES));
+        expect(await bytesOf(res)).toEqual(large.slice(500, 500 + MAX_RANGE_BYTES));
+      });
+
+      test("a range starting beyond the file cannot be satisfied", async () => {
+        const res = await get("path=clip.mp4", `bytes=${SIZE}-`);
+
+        expect(res.status).toBe(416);
+        expect(res.headers.get("Content-Range")).toBe(`bytes */${SIZE}`);
+      });
+
+      test("a malformed header, or several ranges, get the whole file", async () => {
+        for (const range of ["bytes=abc", "bytes=0-1,5-9"]) {
+          const res = await get("path=clip.mp4", range);
+          expect(res.status).toBe(200);
+          expect(res.headers.get("Content-Range")).toBeNull();
+          expect(await bytesOf(res)).toEqual(bytes);
+        }
+      });
+
+      test("a download gets its range too", async () => {
+        const res = await get("path=clip.mp4&download=1", "bytes=100-199");
+
+        expect(res.status).toBe(206);
+        expect(res.headers.get("Content-Disposition")).toContain("clip.mp4");
+        expect(await bytesOf(res)).toEqual(bytes.slice(100, 200));
+      });
+
+      test("a file at a git ref is sent whole, without offering ranges", async () => {
+        await git(repo.dir, ["checkout", "-b", "feature/video"]);
+        await git(repo.dir, ["add", "clip.mp4"]);
+        await git(repo.dir, ["commit", "-m", "Add video"]);
+        await git(repo.dir, ["checkout", "main"]);
+
+        const res = await get("path=clip.mp4&ref=feature%2Fvideo", "bytes=0-1");
+
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Accept-Ranges")).toBeNull();
+        expect(res.headers.get("Content-Type")).toBe("video/mp4");
+        expect(await bytesOf(res)).toEqual(bytes);
+      });
     });
 
     // ---- Download mode tests -----------------------------------------------
@@ -542,6 +681,16 @@ describe("node file routes", () => {
 
       expect(res!.status).toBe(200);
       expect(await res!.text()).toBe("branch content");
+    });
+
+    test("answers a range of the session's working tree", async () => {
+      writeFileSync(join(repo.dir, "clip.mp4"), videoBytes(10_000));
+      const sessionId = createSession("viewed", createProject("Test Project", repo.dir).id, { agentRuntimeType: "pi" }).id;
+
+      const res = await router.handle(makeRequest(`/api/sessions/${sessionId}/files/content?path=clip.mp4`, { headers: { Range: "bytes=0-1" } }), state);
+
+      expect(res!.status).toBe(206);
+      expect(res!.headers.get("Content-Range")).toBe("bytes 0-1/10000");
     });
   });
 });

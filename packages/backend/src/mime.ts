@@ -46,3 +46,30 @@ export async function detectMimeTypeFromBytes(bytes: Uint8Array): Promise<string
 
   return "application/octet-stream";
 }
+
+/** The types browsers play, by extension: libmagic names some others (`audio/x-m4a`, `audio/x-wav`) or
+ * cannot tell an Ogg video from its first bytes. */
+const MEDIA_TYPES: Record<string, string> = {
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  ogv: "video/ogg",
+  mp3: "audio/mpeg",
+  m4a: "audio/mp4",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  flac: "audio/flac",
+  aac: "audio/aac",
+};
+
+/** A media file's type by its extension, when its bytes say it is media or say nothing; else `sniffed`. */
+export function mediaMimeType(filename: string, sniffed: string): string {
+  const extension = filename.slice(filename.lastIndexOf(".") + 1).toLowerCase();
+  const mediaType = filename.includes(".") ? MEDIA_TYPES[extension] : undefined;
+  if (!mediaType) return sniffed;
+  const media = /^(video|audio)\//.test(sniffed) || sniffed === "application/ogg" || sniffed === "application/octet-stream";
+  return media ? mediaType : sniffed;
+}

@@ -74,7 +74,7 @@ export interface Files {
   read(source: Source, path: string): Promise<FileText>;
   /** One level of a directory, `.` being the source's root. */
   listDirectory(source: Source, path: string): Promise<DirectoryEntry[]>;
-  /** Where the browser loads a file itself (images, PDFs, downloads). */
+  /** Where the browser loads a file itself (images, PDFs, video, audio, downloads). */
   contentUrl(source: Source, path: string, options?: { download?: boolean }): string;
   /**
    * Writes files into `folder` of the source (`.`, its root, by default), replacing files of the same names,

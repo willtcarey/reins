@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import type { Git } from "../git.js";
 import { isNodeUnavailable } from "../errors.js";
-import { detectMimeTypeFromBytes } from "../mime.js";
+import { detectMimeTypeFromBytes, mediaMimeType } from "../mime.js";
 import {
   fileKind,
   normalizeWorkspaceFilePath,
@@ -22,9 +22,10 @@ export class GitTreeFileSystem implements FileSystem {
     try {
       const { objectId, size } = await this.git.getGitBlobInfo(this.ref, relativePath);
       const prefix = await this.git.readGitBlobPrefix(objectId);
-      const mimeType = await detectMimeTypeFromBytes(prefix);
+      const filename = basename(relativePath);
+      const mimeType = mediaMimeType(filename, await detectMimeTypeFromBytes(prefix));
       return {
-        filename: basename(relativePath),
+        filename,
         mimeType,
         size,
         kind: fileKind(mimeType, size),

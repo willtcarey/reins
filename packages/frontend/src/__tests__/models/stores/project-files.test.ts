@@ -254,11 +254,19 @@ describe("ProjectFiles reads", () => {
   });
 
   test("describes images and PDFs as binary", async () => {
-    mockFetch((url) => fileResponse(new Blob([new Uint8Array(64)]), { kind: "preview", contentType: url.includes(".pdf") ? "application/pdf" : "image/png" }));
+    mockFetch((url) => new Response(new Uint8Array(64), { headers: { "content-type": url.includes(".pdf") ? "application/pdf" : "image/png", "content-length": "64", "X-Reins-Content-Kind": "preview" } }));
     const files = filesOnSource();
 
     expect(await files.read(source, "assets/logo.png")).toEqual({ text: "Binary file (64 B)", isBinary: true });
     expect((await files.read(source, "docs/report.pdf")).isBinary).toBe(true);
+  });
+
+  test("describes a preview by its size without downloading it, as a video can be large", async () => {
+    const endless = new ReadableStream<Uint8Array>({ pull: (controller) => controller.enqueue(new Uint8Array(1024)) });
+    mockFetch(() => new Response(endless, { headers: { "content-type": "video/mp4", "content-length": String(3 * 1024 * 1024), "X-Reins-Content-Kind": "preview" } }));
+    const files = filesOnSource();
+
+    expect(await files.read(source, "clips/demo.mp4")).toEqual({ text: "Binary file (3.0 MB)", isBinary: true });
   });
 
   test("shows a binary file as the server describes it, though it answers that in plain text", async () => {

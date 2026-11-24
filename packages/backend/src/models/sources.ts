@@ -175,9 +175,9 @@ export class SourceModel {
   /** Files and diffs of the checkout, against `baseBranch`. */
   workspace(baseBranch: string): Workspace {
     // `path` is relative to the checkout, confined to it by the workspace's file system.
-    const read: ReadFile = async (path, { maxBytes } = {}) => {
+    const read: ReadFile = async (path, range = {}) => {
       try {
-        return await this.checkout.readFileStream(path, maxBytes ? { maxBytes } : {});
+        return await this.checkout.readFileStream(path, range);
       } catch (error) {
         if (error instanceof NodeFileError && ["not_found", "is_directory", "not_directory", "invalid"].includes(error.code)) throw new WorkspaceFileNotFoundError();
         throw error;

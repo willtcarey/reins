@@ -17,6 +17,15 @@ export function isPdf(path: string): boolean {
   return /\.pdf$/i.test(path);
 }
 
+/** Check whether a file path is a video. A `.mkv` the browser may not play: its player then offers a download. */
+export function isVideo(path: string): boolean {
+  return /\.(mp4|m4v|mov|webm|ogv|mkv)$/i.test(path);
+}
+
+export function isAudio(path: string): boolean {
+  return /\.(mp3|m4a|wav|ogg|oga|opus|flac|aac)$/i.test(path);
+}
+
 /** Check whether a file path has an HTML extension (.html, .htm, .xhtml). */
 export function isHtml(path: string): boolean {
   return /\.(html?|xhtml)$/i.test(path);

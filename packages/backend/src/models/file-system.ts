@@ -3,8 +3,8 @@ import { isAbsolute, relative, resolve } from "node:path";
 export class InvalidWorkspacePathError extends Error {}
 export class WorkspaceFileNotFoundError extends Error {}
 
-/** How a file is shown: as text, previewed by the browser itself (images, PDFs), or not at all: a binary
- * file is only downloaded. */
+/** How a file is shown: as text, previewed by the browser itself (images, PDFs, video, audio), or not at
+ * all: a binary file is only downloaded. */
 export type FileKind = "text" | "preview" | "binary";
 
 export interface WorkspaceFile {
@@ -13,6 +13,8 @@ export interface WorkspaceFile {
   size: number;
   kind: FileKind;
   openBody: () => ReadableStream<Uint8Array>;
+  /** Its bytes `start` to `end` (inclusive). Absent for a file that can only be read whole. */
+  openRange?: (start: number, end: number) => ReadableStream<Uint8Array>;
 }
 
 /** MIME types that are textual despite not starting with `text/`. */
@@ -38,13 +40,13 @@ const TEXT_APPLICATION_TYPES = new Set([
 /** An empty file is text: there is nothing to preview or download. */
 export function fileKind(mimeType: string, size: number): FileKind {
   if (size === 0 || mimeType.startsWith("text/") || TEXT_APPLICATION_TYPES.has(mimeType)) return "text";
-  if (mimeType.startsWith("image/") || mimeType === "application/pdf") return "preview";
+  if (/^(image|video|audio)\//.test(mimeType) || mimeType === "application/pdf") return "preview";
   return "binary";
 }
 
-/** Reads one file of a checkout (`path` relative to it): its size, and its bytes (the first `maxBytes`).
- * Throws `WorkspaceFileNotFoundError` for anything but a file. */
-export type ReadFile = (path: string, options?: { maxBytes?: number }) => Promise<{ size: number; body: ReadableStream<Uint8Array> }>;
+/** Reads one file of a checkout (`path` relative to it): its size, and its bytes (`maxBytes` of them from
+ * `offset`). Throws `WorkspaceFileNotFoundError` for anything but a file. */
+export type ReadFile = (path: string, range?: { offset?: number; maxBytes?: number }) => Promise<{ size: number; body: ReadableStream<Uint8Array> }>;
 
 export interface FileSystem {
   openFile(filePath: string): Promise<WorkspaceFile>;

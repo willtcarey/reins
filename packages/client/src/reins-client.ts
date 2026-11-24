@@ -57,7 +57,7 @@ export interface ReinsClientOptions {
 export type { FileKind };
 
 /** How the file routes say a file's content is shown (`X-Reins-Content-Kind`): as text, previewed by the browser
- * itself (images, PDFs), or as a binary file, whose body is a placeholder unless downloaded. */
+ * itself (images, PDFs, video, audio), or as a binary file, whose body is a placeholder unless downloaded. */
 export function fileKind(response: Response): FileKind {
   const kind = response.headers.get("X-Reins-Content-Kind");
   if (kind === "text" || kind === "preview" || kind === "binary") return kind;

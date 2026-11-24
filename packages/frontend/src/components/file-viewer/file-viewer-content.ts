@@ -8,11 +8,13 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { TemplateResult } from "lit";
 import type { FileContent } from "../../models/file-loader.js";
 import type { FileViewerMode } from "./file-viewer.js";
-import { isMarkdown, isImage, isPdf, isHtml } from "../../models/changes/diff-utils.js";
+import { isMarkdown, isImage, isPdf, isHtml, isVideo, isAudio } from "../../models/changes/diff-utils.js";
 import { fileViewerModeChangeEvent } from "../events.js";
 import { codeIcon, previewIcon } from "../../ui/icons.js";
 import "./file-viewer-image.js";
 import "./file-viewer-pdf.js";
+import "./file-viewer-video.js";
+import "./file-viewer-audio.js";
 import "./file-viewer-binary.js";
 import "./file-viewer-markdown.js";
 import "./file-viewer-html.js";
@@ -45,6 +47,7 @@ export class FileViewerContent extends LitElement {
   @property() path = "";
   @property({ attribute: false }) file: FileContent | undefined = undefined;
   @property({ attribute: false }) contentUrl: string | null = null;
+  @property({ attribute: false }) downloadUrl: string | null = null;
 
   @property() initialMode: FileViewerMode = "code";
 
@@ -87,9 +90,9 @@ export class FileViewerContent extends LitElement {
       });
     }
 
-    // Preview renderers (image, PDF, markdown, HTML).
+    // Preview renderers (image, PDF, video, audio, markdown, HTML).
+    const filename = path.split("/").pop() ?? path;
     if (isImage(path) && contentUrl) {
-      const filename = path.split("/").pop() ?? path;
       renderers.push({
         tab: PREVIEW_TAB,
         render: () => html`<file-viewer-image
@@ -105,6 +108,26 @@ export class FileViewerContent extends LitElement {
           class="flex-1 min-h-0 flex flex-col"
           src=${contentUrl}
         ></file-viewer-pdf>`,
+      });
+    } else if (isVideo(path) && contentUrl) {
+      renderers.push({
+        tab: PREVIEW_TAB,
+        render: () => html`<file-viewer-video
+          class="flex-1 min-h-0 flex flex-col"
+          src=${contentUrl}
+          .downloadUrl=${this.downloadUrl ?? ""}
+          filename=${filename}
+        ></file-viewer-video>`,
+      });
+    } else if (isAudio(path) && contentUrl) {
+      renderers.push({
+        tab: PREVIEW_TAB,
+        render: () => html`<file-viewer-audio
+          class="flex-1 min-h-0 flex flex-col"
+          src=${contentUrl}
+          .downloadUrl=${this.downloadUrl ?? ""}
+          filename=${filename}
+        ></file-viewer-audio>`,
       });
     } else if (isMarkdown(path) && text) {
       renderers.push({
