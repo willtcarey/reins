@@ -26,7 +26,7 @@ export const BUILT_IN_EXTENSIONS: readonly BuiltIn<ExtensionRegistration>[] = [
   // The sidebar's sections, in their default order (the user may change it in Settings → Sidebar).
   { name: "recent-sessions", label: "Recent sessions", description: "The sidebar's Recent section: the sessions with the latest activity, from every project.", register: registerRecentSessions },
   { name: "sidebar-projects", label: "Projects", description: "Every project with its tasks and conversations.", register: registerProjects },
-  { name: "file-viewer", label: "File viewer", description: "Shows a file in the main area or the inspector: its code, or a preview of Markdown, HTML, images and PDFs.", register: registerFileViewer },
+  { name: "file-viewer", label: "File viewer", description: "Shows a file in the main area or the inspector: its code, or a preview of Markdown, HTML, images, PDFs, video and audio.", register: registerFileViewer },
   { name: "file-references", label: "File references", description: "Turns file paths in messages into links that open the file, at its lines, in the inspector.", register: registerFileReferences },
   { name: "compact-command", label: "/compact", description: "Summarizes the conversation so far to free its context.", register: registerCompactCommand },
   { name: "new-session-command", label: "/new", description: "Opens a new session here, started with the text after it.", register: registerNewSessionCommand },

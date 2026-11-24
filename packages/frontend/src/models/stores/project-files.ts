@@ -112,7 +112,12 @@ export class ProjectFiles implements Files {
       switch (fileKind(response)) {
         case "text": return { text: await response.text(), isBinary: false };
         case "binary": return { text: await response.text(), isBinary: true };
-        case "preview": return { text: `Binary file (${formatBytes((await response.blob()).size)})`, isBinary: true };
+        case "preview": {
+          // The viewer loads a preview from its URL itself: reading the body here would download a video twice.
+          void response.body?.cancel().catch(() => undefined);
+          const length = response.headers.get("Content-Length");
+          return { text: length === null ? "Binary file" : `Binary file (${formatBytes(Number(length))})`, isBinary: true };
+        }
       }
     } catch (error) {
       throw new FileReadError(error instanceof ReinsHttpError && error.status === 404);

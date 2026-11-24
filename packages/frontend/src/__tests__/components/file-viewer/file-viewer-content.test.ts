@@ -97,6 +97,33 @@ describe("FileViewerContent", () => {
   });
 });
 
+describe("FileViewerContent media", () => {
+  function mediaViewer(path: string): FileViewerContent {
+    const viewer = new FileViewerContent();
+    viewer.path = path;
+    viewer.contentUrl = `/api/files/content?path=${path}`;
+    viewer.downloadUrl = `/api/files/content?path=${path}&download=1`;
+    viewer.file = { loading: false, text: "Binary file (2.0 MB)", isBinary: true, error: null };
+    viewer.willUpdate(new Map([["path", undefined]]));
+    return viewer;
+  }
+
+  test("plays a video file", () => {
+    const output = templateToString(mediaViewer("clips/demo.mp4").render());
+
+    expect(output).toContain("file-viewer-video");
+    expect(output).not.toContain("file-viewer-binary");
+    expect(output).not.toContain("view-mode-tabs");
+  });
+
+  test("plays an audio file", () => {
+    const output = templateToString(mediaViewer("audio/tone.mp3").render());
+
+    expect(output).toContain("file-viewer-audio");
+    expect(output).not.toContain("file-viewer-binary");
+  });
+});
+
 describe("FileViewerHtml", () => {
   test("renders a sandboxed iframe without an in-preview banner", () => {
     const viewer = new FileViewerHtml();

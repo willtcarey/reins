@@ -10,8 +10,15 @@
  *   POST /api/nodes/:nodeId/files/upload?root=&path=   — write files (multipart, under "files") into a folder
  *
  * A `path` outside `root` is refused (400). An unknown or removed node is 404, a relative root 400. A file's
- * content says how it is shown (`X-Reins-Content-Kind`: `text`, `preview` for images and PDFs, `binary`), so
- * the browser keeps no MIME rules of its own; a binary file's body is a placeholder unless downloaded.
+ * content says how it is shown (`X-Reins-Content-Kind`: `text`, `preview` for images, PDFs, video and audio,
+ * `binary`), so the browser keeps no MIME rules of its own; a binary file's body is a placeholder unless
+ * downloaded.
+ *
+ * Both content routes answer HTTP Range requests for a working-tree file (`Accept-Ranges: bytes`), which
+ * Safari needs to play video. One range (`bytes=start-end`, `start-`, `-suffix`) is a 206 with only those
+ * bytes read from the node, at most 4 MiB of them (`Content-Range` says which). One starting past the end
+ * is a 416, its `Content-Range` naming only the size. A malformed header or several ranges get the whole
+ * file (200). A file at a git ref comes from git, whole: it offers no ranges.
  *
  * Session-scoped, for the diff views, which read the session's checkout at its branch:
  *
@@ -24,6 +31,7 @@ import type { RouteContext, RouterGroup } from "../router.js";
 import type { SessionRouteContext } from "./index.js";
 import { API } from "../api-paths.js";
 import { badRequest, notFound } from "../errors.js";
+import { byteRange } from "../byte-range.js";
 import { NodeNotFoundError } from "../models/nodes.js";
 import {
   CheckoutNotFoundError,
@@ -60,8 +68,12 @@ function nodeSource(ctx: RouteContext): SourceModel {
   return sourceAt(ctx.params.nodeId!, root, ctx.models.nodes);
 }
 
-/** `X-Reins-Content-Kind` is the file's kind (`FileKind`); a binary file's body is a placeholder unless downloaded. */
-async function fileContent(source: SourceModel, url: URL): Promise<Response> {
+/** The most bytes one 206 answers: a range is held in memory to send it with its length. */
+export const MAX_RANGE_BYTES = 4 * 1024 * 1024;
+
+/** `X-Reins-Content-Kind` is the file's kind (`FileKind`); a binary file's body is a placeholder unless downloaded.
+ * A working-tree file answers a `Range` header; a file at a git ref is sent whole. */
+async function fileContent(source: SourceModel, req: Request, url: URL): Promise<Response> {
   const filePath = url.searchParams.get("path");
   if (!filePath) badRequest("Missing ?path= parameter");
   const download = url.searchParams.get("download") === "1";
@@ -74,9 +86,28 @@ async function fileContent(source: SourceModel, url: URL): Promise<Response> {
     });
   }
   headers["Content-Type"] = file.mimeType;
-  headers["Content-Length"] = String(file.size);
   if (download) headers["Content-Disposition"] = `attachment; filename="${file.filename}"`;
-  return new Response(file.openBody(), { headers });
+  if (!file.openRange) {
+    headers["Content-Length"] = String(file.size);
+    return new Response(file.openBody(), { headers });
+  }
+
+  headers["Accept-Ranges"] = "bytes";
+  const range = byteRange(req.headers.get("Range"), file.size);
+  if (range === "unsatisfiable") {
+    return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${file.size}` } });
+  }
+  if (!range) {
+    headers["Content-Length"] = String(file.size);
+    return new Response(file.openBody(), { headers });
+  }
+  // Bun sends a streamed body chunked, without its Content-Length, which Safari needs on a 206: so a range
+  // is read whole, at most MAX_RANGE_BYTES of it, and the player asks for the rest.
+  const end = Math.min(range.end, range.start + MAX_RANGE_BYTES - 1);
+  const bytes = new Uint8Array(await new Response(file.openRange(range.start, end)).arrayBuffer());
+  headers["Content-Range"] = `bytes ${range.start}-${range.start + bytes.length - 1}/${file.size}`;
+  headers["Content-Length"] = String(bytes.length);
+  return new Response(bytes, { status: 206, headers });
 }
 
 /** Runs a file route, its models' errors answered as HTTP errors. */
@@ -98,7 +129,7 @@ export function registerNodeFileRoutes(router: RouterGroup) {
   router.get(`${files}/tree`, handled(async (ctx) =>
     Response.json({ entries: await nodeSource(ctx).listDirectory(ctx.url.searchParams.get("path") || ".") })));
 
-  router.get(`${files}/content`, handled((ctx) => fileContent(nodeSource(ctx), ctx.url)));
+  router.get(`${files}/content`, handled((ctx) => fileContent(nodeSource(ctx), ctx.req, ctx.url)));
 
   router.post(`${files}/upload`, handled(async (ctx) => {
     const source = nodeSource(ctx);
@@ -111,5 +142,5 @@ export function registerNodeFileRoutes(router: RouterGroup) {
 }
 
 export function registerSessionFileRoutes(router: RouterGroup<SessionRouteContext>) {
-  router.get("/files/content", handled((ctx) => fileContent(ctx.session.source, ctx.url)));
+  router.get("/files/content", handled((ctx) => fileContent(ctx.session.source, ctx.req, ctx.url)));
 }

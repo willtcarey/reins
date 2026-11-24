@@ -8,7 +8,7 @@ import { openInBrowserEvent, openInInspectorEvent } from "../events.js";
 import type { HighlightRequest } from "./file-viewer-code.js";
 import "./file-viewer-content.js";
 
-/** Which of a file's tabs shows it: its code, or a preview (Markdown, HTML, images, PDFs). */
+/** Which of a file's tabs shows it: its code, or a preview (Markdown, HTML, images, PDFs, video, audio). */
 export type FileViewerMode = "code" | "preview";
 
 /** The `file` view, which this feature registers: one file of a source, at some lines, in a mode. */
@@ -128,6 +128,7 @@ export class FileViewer extends LitElement {
         .path=${path}
         .file=${this.loader?.content ?? undefined}
         .contentUrl=${this.files?.contentUrl(source, path) ?? null}
+        .downloadUrl=${downloadUrl ?? null}
         .initialMode=${this.mode}
         .highlightRequest=${this.highlight}
         @file-viewer-mode-change=${(e: CustomEvent<FileViewerMode>) => { this.mode = e.detail; }}

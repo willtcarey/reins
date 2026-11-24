@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { detectMimeTypeFromBytes } from "../mime.js";
+import { detectMimeTypeFromBytes, mediaMimeType } from "../mime.js";
 import { fileKind, normalizeWorkspaceFilePath, type FileSystem, type ReadFile, type WorkspaceFile } from "./file-system.js";
 
 /** Bytes read to detect a file's MIME type. */
@@ -14,29 +14,31 @@ export class WorkingTreeFileSystem implements FileSystem {
 
   async openFile(filePath: string): Promise<WorkspaceFile> {
     const relativePath = normalizeWorkspaceFilePath(this.root, filePath);
-    const { size, body } = await this.open(relativePath, MIME_SNIFF_BYTES);
+    const { size, body } = await this.read(relativePath, { maxBytes: MIME_SNIFF_BYTES });
     const prefix = new Uint8Array(await new Response(body).arrayBuffer());
-    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const mimeType = await detectMimeTypeFromBytes(prefix);
+    const filename = basename(relativePath);
+    const mimeType = mediaMimeType(filename, await detectMimeTypeFromBytes(prefix));
     return {
-      filename: basename(relativePath),
+      filename,
       mimeType,
       size,
       kind: fileKind(mimeType, size),
-      // Opened only if the caller sends the content.
-      openBody: () => new ReadableStream<Uint8Array>({
-        start: async () => { reader = (await this.open(relativePath)).body.getReader(); },
-        async pull(controller) {
-          const next = await reader!.read();
-          if (next.done) controller.close();
-          else controller.enqueue(next.value);
-        },
-        async cancel() { await reader?.cancel().catch(() => undefined); },
-      }),
+      openBody: () => this.lazyStream(relativePath, {}),
+      openRange: (start, end) => this.lazyStream(relativePath, { offset: start, maxBytes: end - start + 1 }),
     };
   }
 
-  private async open(path: string, maxBytes?: number) {
-    return this.read(path, maxBytes ? { maxBytes } : {});
+  /** Read from the node only once the caller sends the content. */
+  private lazyStream(path: string, range: { offset?: number; maxBytes?: number }): ReadableStream<Uint8Array> {
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    return new ReadableStream<Uint8Array>({
+      start: async () => { reader = (await this.read(path, range)).body.getReader(); },
+      async pull(controller) {
+        const next = await reader!.read();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      },
+      async cancel() { await reader?.cancel().catch(() => undefined); },
+    });
   }
 }
