@@ -3,7 +3,7 @@
  * Nothing is created until its first message is sent, or that message's attachments are uploaded; then the
  * page is replaced by the session's, and the message flies into the session's conversation (`SendHandoff`).
  * Where it works is the server's default for the project and task (its task's latest session's location,
- * else the project's default source) until another is chosen: one of the project's paths, or any directory on a node.
+ * else the task's own source, else the project's default source) until another is chosen: one of the project's paths, or any directory on a node.
  */
 
 import { LitElement, html, type PropertyValues } from "lit";

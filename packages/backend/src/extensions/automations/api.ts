@@ -5,7 +5,7 @@
 
 import { Type } from "@sinclair/typebox";
 import type { HttpApi } from "@reins/sdk/server";
-import { AutomationRunSchema, AutomationSchema, CommandTriggerSchema, ModelParam, ScheduleTriggerSchema, SourceParam } from "./scripting.js";
+import { AutomationRunSchema, AutomationSchema, CommandTriggerSchema, LocationSchema, ModelParam, ScheduleTriggerSchema } from "./scripting.js";
 import type { AutomationView, RunView } from "./store.js";
 
 const Id = Type.Object({ id: Type.Integer({ description: "The automation's ID." }) });
@@ -29,8 +29,8 @@ export const automationsApi = {
       message: Type.Optional(Type.String()),
       target: Type.Union([
         Type.Object({ session: Type.String({ description: "The session it messages." }) }),
-        Type.Object({ own: Type.Object({ source: SourceParam, projectId: Type.Optional(Type.Integer()), model: Type.Optional(ModelParam), compactAboveTokens: Type.Optional(Type.Integer({ minimum: 1 })) }) }),
-        Type.Object({ new: Type.Object({ source: SourceParam, projectId: Type.Optional(Type.Integer()), model: Type.Optional(ModelParam), background: Type.Optional(Type.Boolean()) }) }),
+        Type.Object({ own: Type.Object({ source: LocationSchema, projectId: Type.Optional(Type.Integer()), model: Type.Optional(ModelParam), compactAboveTokens: Type.Optional(Type.Integer({ minimum: 1 })) }) }),
+        Type.Object({ new: Type.Object({ source: LocationSchema, projectId: Type.Optional(Type.Integer()), model: Type.Optional(ModelParam), background: Type.Optional(Type.Boolean()) }) }),
       ]),
       once: Type.Optional(Type.Boolean()),
       name: Type.Optional(Type.String()),

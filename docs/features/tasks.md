@@ -9,10 +9,25 @@ Tasks are the primary unit of work in Reins. Each task represents a discrete pie
 Reins organises work in a three-level hierarchy:
 
 - A **project** points at a local git repository and tracks a base branch (e.g. `main`).
-- A **task** belongs to a project. It has a title, an optional description, and, when you ask for one at its creation (*Branches*, below), a git branch of its own.
+- A **task** belongs to a project. It has a title, an optional description, and, when you ask for them at its creation, a git branch of its own (*Branches*, below) and a checkout of its own (*Where a task's sessions work*, below).
 - A **session** is a single agent conversation. Sessions belong to either the project's [assistant](assistant.md) or a task.
 
 Task sessions inherit context from their parent task: the agent's system prompt includes the task title and description so the agent understands what it's working on without being told each time.
+
+### Where a task's sessions work
+
+A task can have a **checkout of its own** (its *source*: a node and a directory there, such as a git worktree), chosen when it is created and changeable later. Its sessions start there unless something else places them, so their Changes pane, file views and tools use that checkout, not the project's default one. A new session of a task works in, in this order:
+
+1. the source it is given (the new session page's location choice, `options.source`), or its parent session's;
+2. else its task's own source;
+3. else its task's most recently active session's (a task without a source follows its sessions: move one, and the next starts there);
+4. else the project's default source.
+
+Changing a task's source (its edit dialog's **Works in**, `reins.tasks.update(id, { source })`, or `source: null` for the project's checkout) moves no session: its next sessions start in the new place, and those it has stay where they are (move them to follow: the session's Move in the browser, or `reins.sessions.move(id, { path })`, which a session can call on itself; it takes effect when its run ends).
+
+A directory not used before is checked on its node when the task is created ("Directory does not exist: …" when it is not one). Any directory may be a task's source, another project's checkout too: whoever creates the task decides where its work is. The task's source is shown in its edit dialog ("Works in"), counts as one of the project's places on that node (offered on the new session page and when moving a session), and its changes in the sidebar are measured in it.
+
+Reins does not make the worktree: make it yourself (`git worktree add ../reins-feature -b task/feature`), then create the task with that path. Removing the worktree later is yours too.
 
 ### Where a task starts
 
@@ -26,13 +41,15 @@ If the checkout does not have the task's branch yet, it is made there: from `ori
 
 Creating a task touches no checkout. A branch name made from the title that another task of the project has gets a short suffix. Tasks made before branches became optional keep their branches.
 
+**A task with a checkout of its own** (a worktree) has its branch checked out in that checkout, where its sessions run, never in the project's default checkout. Made on its branch (`git worktree add <path> -b <branch>`), the worktree already has the branch checked out, so give that branch as the task's branch: Reins finds it checked out and changes nothing (git refuses to check out one branch in two worktrees, so Reins never tries to). A task with a source and no branch of its own works on whatever its worktree has checked out.
+
 **Closed tasks** are left alone: their sessions run on whatever is checked out, and a branch deleted after the task closed is not made again.
 
 **A deleted branch is not made again.** If an open task's branch existed and was deleted (here and on origin), its next run is refused: "This task's branch, task/x, was deleted. Make it again, or close the task." Make the branch again (or push it from where it is), or close the task. The same message appears when a task's session moves to a checkout that never had its branch and the branch was not pushed.
 
 ## Creating a task
 
-Describe what you want to do in plain language — e.g. "add dark mode support" or "fix the login bug where sessions expire too early". Reins generates the task title and description automatically from your input. Tick **Work on a branch of its own** to give the task a branch (Reins names it from your input too); leave it unticked for a task whose sessions work on whatever is checked out. Agents creating a task (`create_task`, `reins.tasks.create`) give it a branch by naming one.
+Describe what you want to do in plain language — e.g. "add dark mode support" or "fix the login bug where sessions expire too early". Reins generates the task title and description automatically from your input. Tick **Work on a branch of its own** to give the task a branch (Reins names it from your input too); leave it unticked for a task whose sessions work on whatever is checked out. **Works in** is the project's checkout unless you choose **Another directory…**: a node and a path, with the paths the project has used on that node suggested (a worktree, say). Agents creating a task (`create_task`, `reins.tasks.create`) give it a branch by naming one, and a checkout of its own with `source` (a path, on the agent's node unless a node is named). An agent asked to work in a worktree should create the task with `source`, not tell the task's agent to `cd` there: a session that only `cd`s keeps its Changes and files in the project's checkout.
 
 Generation runs on the server, using the [utility model](settings.md#utility-model), as a hidden session that is deleted as soon as it answers: it never appears in session lists, and it needs no node. If the model can't produce a task within about 30 seconds (for example, the run fails or no model is configured), Reins creates the task anyway, using your text as the title and description (and, if you asked for a branch, a branch name derived from it). You can edit the title and description afterwards.
 
@@ -44,7 +61,7 @@ This supports the "pull someone else's branch" workflow: a colleague pushes a br
 
 ## Editing a task
 
-You can view and edit a task's title and description after creation. Open the three-dot menu on a task in the sidebar and choose "Edit" to open the edit dialog. This is useful for refining the AI-generated title or description, or adding more detail as you learn more about the work.
+You can view and edit a task's title, description and where it works (**Works in**, *Where a task's sessions work*) after creation. Open the three-dot menu on a task in the sidebar and choose "Edit" to open the edit dialog. This is useful for refining the AI-generated title or description, or adding more detail as you learn more about the work.
 
 The task's branch, once it has one, is shown in the edit dialog for reference but cannot be changed.
 
@@ -82,7 +99,7 @@ Creating a session requires an explicit parent choice: `parentSessionId: "curren
 
 ## Starting work on creation
 
-When creating a task (via the `create_task` tool), you can include a prompt to immediately kick off a session. The task is created and the session starts in the background — the tool returns right away. This lets a project assistant create a task and start work on it in one step.
+When creating a task (via the `create_task` tool), you can include a prompt to immediately kick off a session. The task is created and the session starts in the background — the tool returns right away. This lets a project assistant create a task and start work on it in one step. That session works in the task's source when it has one, else in the calling session's checkout. A session a script starts in another task (`reins.sessions.start(prompt, { taskId })`) without naming a source works where that task's sessions work (*Where a task's sessions work*), not in the caller's checkout.
 
 ## Lifecycle
 

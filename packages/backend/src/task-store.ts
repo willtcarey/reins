@@ -26,6 +26,8 @@ export interface TaskRow {
   start_branch: string | null;
   /** What its changes are measured from: where its branch begins, else the commit its first run started on. */
   base_commit: string | null;
+  /** Where its sessions start when nothing else places them (`inheritedSource`); null: its project's default source. */
+  source_id: number | null;
   status: TaskStatus;
   created_at: string;
   updated_at: string;
@@ -34,6 +36,9 @@ export interface TaskRow {
 }
 
 export interface TaskListItem extends TaskRow {
+  /** Its source's node and path; null without a source of its own. */
+  source_node_id: string | null;
+  source_path: string | null;
   session_count: number;
   session_ids: string[];
 }
@@ -45,15 +50,16 @@ export function createTask(
   title: string,
   description: string | null,
   branchName: string | null,
+  sourceId: number | null = null,
 ): TaskRow {
   const db = getDb();
   return db
-    .query<TaskRow, [number, string, string | null, string | null]>(
-      `INSERT INTO tasks (project_id, title, description, branch_name, created_at, updated_at)
-       VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    .query<TaskRow, [number, string, string | null, string | null, number | null]>(
+      `INSERT INTO tasks (project_id, title, description, branch_name, source_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
        RETURNING *, ${STATUS_SQL}`,
     )
-    .get(projectId, title, description, branchName)!;
+    .get(projectId, title, description, branchName, sourceId)!;
 }
 
 /** Whether one of the project's tasks has the branch name. */
@@ -99,10 +105,12 @@ export function listTasks(
   }
   const filterSql = filters.length > 0 ? `AND ${filters.join(" AND ")}` : "";
   const rows = db
-    .query<TaskRow & { session_count: number; session_ids_json: string }, (number | string)[]>(
+    .query<Omit<TaskListItem, "session_ids"> & { session_ids_json: string }, (number | string)[]>(
       `SELECT
          t.*,
          ${STATUS_SQL},
+         src.node_id AS source_node_id,
+         src.path AS source_path,
          COALESCE(sc.cnt, 0) AS session_count,
          COALESCE(sc.ids, '[]') AS session_ids_json
        FROM tasks t
@@ -113,6 +121,7 @@ export function listTasks(
          WHERE task_id IS NOT NULL AND background = 0
          GROUP BY task_id
        ) sc ON sc.task_id = t.id
+       LEFT JOIN sources src ON src.id = t.source_id
        WHERE t.project_id = ? ${filterSql}
        ORDER BY t.closed_at IS NOT NULL, t.updated_at DESC
        ${options.limit === undefined ? "" : "LIMIT ? OFFSET ?"}`,
@@ -127,7 +136,7 @@ export function listTasks(
 
 export function updateTask(
   id: number,
-  updates: { title?: string; description?: string | null; base_commit?: string },
+  updates: { title?: string; description?: string | null; base_commit?: string; source_id?: number | null },
 ): TaskRow | null {
   const db = getDb();
   const existing = getTask(id);
@@ -136,10 +145,11 @@ export function updateTask(
   const title = updates.title ?? existing.title;
   const description = updates.description !== undefined ? updates.description : existing.description;
   const baseCommit = updates.base_commit !== undefined ? updates.base_commit : existing.base_commit;
+  const sourceId = updates.source_id !== undefined ? updates.source_id : existing.source_id;
 
   db.query(
-    `UPDATE tasks SET title = ?, description = ?, base_commit = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
-  ).run(title, description, baseCommit, id);
+    `UPDATE tasks SET title = ?, description = ?, base_commit = ?, source_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+  ).run(title, description, baseCommit, sourceId, id);
 
   return getTask(id);
 }

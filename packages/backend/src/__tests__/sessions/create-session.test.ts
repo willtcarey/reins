@@ -12,6 +12,7 @@ import { useTestDb } from "../helpers/test-db.js";
 import { createAppState, type TestAppState } from "../helpers/app-state.js";
 import { useTestRepo } from "../helpers/test-repo.js";
 import { createSession as createNewSession } from "../../sessions/create-session.js";
+import { SEEDED_NODE_ID } from "../helpers/loopback-node.js";
 import { TASK_GENERATOR_KIND } from "../../sessions/session-kinds.js";
 import { openSessionRuntime } from "../../session-runtime/live.js";
 import { AgentHarnessPiRuntime } from "../../session-runtime/pi-runtime.js";
@@ -61,6 +62,25 @@ describe("createSession", () => {
     // Admitted while the remote node is offline (its run waits for it), not rejected.
     await new Sessions(state, () => {}).submit(far.id, { op: "steer", content: [{ type: "text", text: "hi" }], clientId: "c" });
     expect(storedInput(far.id, "c")).not.toBeNull();
+  });
+
+  test("a task's sessions start in the task's source, wherever its other sessions work; a source named or a parent's wins", () => {
+    const project = createProject("a", "/tmp/a");
+    const home = defaultSource(project.id)!;
+    const worktree = upsertSource(SEEDED_NODE_ID, "/tmp/a-worktree");
+    const elsewhere = upsertSource(SEEDED_NODE_ID, "/tmp/a-elsewhere");
+    const task = createTask(project.id, "T", null, null, worktree.id);
+    const state = createAppState();
+    const sourceOf = (created: { id: string }) => getSession(created.id)?.source_id;
+
+    const first = createNewSession(state, { projectId: project.id, taskId: task.id });
+    expect(sourceOf(first)).toBe(worktree.id);
+    expect(sourceOf(createNewSession(state, { projectId: project.id, taskId: task.id }))).toBe(worktree.id);
+    expect(sourceOf(createNewSession(state, { projectId: project.id, taskId: task.id, sourceId: home.id }))).toBe(home.id);
+    // The task's source comes before its latest session's: changing it is how a task's work moves.
+    expect(sourceOf(createNewSession(state, { projectId: project.id, taskId: task.id }))).toBe(worktree.id);
+    const far = createNewSession(state, { projectId: project.id, sourceId: elsewhere.id });
+    expect(sourceOf(createNewSession(state, { projectId: project.id, taskId: task.id, parentSessionId: far.id }))).toBe(elsewhere.id);
   });
 
   test("a session of no project works in the source it names, and has no task", () => {

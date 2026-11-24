@@ -302,7 +302,7 @@ describe("the automations extension", () => {
       (await model.nextTurn(second!)).finish({ reply: "Commented on #13" });
       const recorded = await eventually(() => runs(caller, automation.id), list => list.filter(run => run.outcome === "completed").length === 2, "the second run recorded");
 
-      expect(automation).toMatchObject({ target: "new", sessionId: null, background: false, source: getSession(caller)!.source_id });
+      expect(automation).toMatchObject({ target: "new", sessionId: null, background: false, source: { nodeId: "internal", path: dir } });
       expect(second).not.toBe(first);
       for (const sessionId of [first!, second!]) {
         expect(getSession(sessionId)).toMatchObject({ background: 0, project_id: null, source_extension: "automations", name: "Dependabot review" });
@@ -366,7 +366,7 @@ describe("the automations extension", () => {
       second.finish({ status: "failed", error: "Provider down" });
       const recorded = await eventually(() => runs(caller, automation.id), list => list[0]?.outcome === "failed", "the second run recorded");
 
-      expect(automation).toMatchObject({ target: "own", sessionId: null, name: "GitHub notifications", createdBySessionId: caller, source: getSession(caller)!.source_id });
+      expect(automation).toMatchObject({ target: "own", sessionId: null, name: "GitHub notifications", createdBySessionId: caller, source: { nodeId: "internal", path: dir } });
       expect(getSession(hidden)).toMatchObject({ background: 1, project_id: null, source_id: getSession(caller)!.source_id, source_extension: "automations", name: "GitHub notifications" });
       expect(second.input).toStartWith("List my new GitHub notifications\n");
       expect(inputs(hidden).map(input => input.text)).toEqual(["List my new GitHub notifications", "List my new GitHub notifications"]);

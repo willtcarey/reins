@@ -19,12 +19,13 @@ import { countMessages, listSessionEntries } from "../messages-store.js";
 import { ThinkingLevelSchema } from "../models/model-settings.js";
 import type { SessionModel } from "../models/session.js";
 import { resolveSource } from "../models/sources.js";
+import { getSource } from "../node-store.js";
 import { readNewestRunResult, readPendingPiOperation } from "../pi/run-state.js";
 import { firstMessage, getSession, listSessions, type SessionRow } from "../session-store.js";
 import { assertPlace, inheritedSource } from "../sessions/create-session.js";
 import { latestSettlement } from "../sessions/session-runs.js";
 import { extensionKindName } from "../sessions/session-kinds.js";
-import { LocationSchema } from "./nodes.js";
+import { PlaceSchema, requestedSource } from "./nodes.js";
 import { notForScripts, sdkMethod, signalOf, type CallContext } from "./declaration.js";
 
 const MAX_LABEL = 80;
@@ -44,7 +45,6 @@ const DEFAULT_PAGE = 50;
 const CurrentSchema = Type.Literal("current");
 
 export const SessionSourceSchema = Type.Object({
-  id: Type.Number({ description: "The source's ID." }),
   nodeId: Type.String(),
   path: Type.String({ description: "An absolute path on the node." }),
 }, { description: "Where a session works: its source, a node and a directory there." });
@@ -64,6 +64,7 @@ export const ModelChoiceSchema = Type.Object({
 export const SessionSchema = Type.Object({
   id: Type.String(),
   source: SessionSourceSchema,
+  movingTo: Type.Union([SessionSourceSchema, Type.Null()], { description: "Where it moves when its run ends (sessions.move while it runs); null when no move waits." }),
   projectId: Type.Union([Type.Number(), Type.Null()], { description: "Its project; null for a session of no project, which has no task." }),
   taskId: Type.Union([Type.Number(), Type.Null()]),
   parentSessionId: Type.Union([Type.String(), Type.Null()]),
@@ -186,8 +187,8 @@ const StartOptionsSchema = Type.Object({
   taskId: Type.Optional(Type.Union([Type.Number(), Type.Null(), CurrentSchema], {
     description: "A task of its project. In the caller's project the caller's task when left out or \"current\"; in another project none when left out; null for none.",
   })),
-  source: Type.Optional(Type.Union([Type.Number({ description: "A source's ID." }), LocationSchema, Type.Null()], {
-    description: "Where it works: the caller's checkout when left out (in another project: where that project's sessions work).",
+  source: Type.Optional(Type.Union([PlaceSchema, Type.Null()], {
+    description: "Where it works: { nodeId?, path }, on the caller's node when nodeId is left out (required from an extension). Left out, the caller's checkout (in another project or task: that task's source, else where its sessions work, else the project's default).",
   })),
   model: Type.Optional(ModelChoiceSchema),
   title: Type.Optional(Type.String({ minLength: 1, description: "Its name; left out, it is named as any session is." })),
@@ -323,12 +324,18 @@ function thinkingLevelOf(level: string): Exclude<SessionInfo["model"], null>["th
   return ThinkingLevelSchema.anyOf.find(member => member.const === level)?.const ?? "off";
 }
 
+function movingTo(sourceId: number | undefined): SessionInfo["movingTo"] {
+  const source = sourceId === undefined ? null : getSource(sourceId);
+  return source && { nodeId: source.node_id, path: source.path };
+}
+
 export function sessionInfo(context: CallContext, row: SessionRow): SessionInfo {
   const source = resolveSource(row.source_id);
   const running = context.models.sessions.running(row);
   return {
     id: row.id,
-    source: { id: source.id, nodeId: source.node_id, path: source.path },
+    source: { nodeId: source.node_id, path: source.path },
+    movingTo: movingTo(context.models.sessions.pendingMove(row.id)),
     projectId: row.project_id,
     taskId: row.task_id,
     parentSessionId: row.parent_session_id,
@@ -382,7 +389,7 @@ function buildSessionRequest(context: CallContext, options: SessionStartOptions)
       ...(stored === undefined ? {} : { kind: stored }),
       ...(typeof projectId === "number" ? { projectId } : {}),
       ...(typeof taskId === "number" ? { taskId } : {}),
-      ...(source == null ? {} : { source }),
+      ...(source == null ? {} : { source: requestedSource(context, source) }),
       ...named,
       background: background === true,
       sourceExtension: context.caller.name,
@@ -394,8 +401,9 @@ function buildSessionRequest(context: CallContext, options: SessionStartOptions)
   const project = projectId === undefined || projectId === "current" ? caller.project_id : projectId;
   const elsewhere = project !== caller.project_id;
   const task = taskId === undefined ? (elsewhere ? null : caller.task_id) : taskId === "current" ? caller.task_id : taskId;
-  let place: number | { nodeId: string; path: string } = source ?? caller.source_id;
-  if (elsewhere && source == null && project !== null) {
+  let place: number | { nodeId: string; path: string } = source == null ? caller.source_id : requestedSource(context, source);
+  // In another project or another task, the caller's checkout says nothing about where the work is.
+  if ((elsewhere || (task !== null && task !== caller.task_id)) && source == null && project !== null) {
     // Checked first: inheriting a source assumes the project, and the task of it, exist.
     assertPlace(project, task ?? undefined, true);
     place = inheritedSource(project, task ?? undefined).id;
@@ -425,8 +433,8 @@ const start = sdkMethod({
     "It starts in the caller's project unless options.projectId names another, and in the caller's task unless options.taskId names another task " +
     "of that project (or null for none; in another project it has none unless taskId names one of its tasks). " +
     "Optional title names it; left out, it is named as any session is. The model defaults to the caller's. " +
-    "It works in the caller's checkout (in another project: where that project's sessions work, its home source by default) " +
-    "unless options.source ({ nodeId, path }) names another location (a directory not used yet is checked on its node). " +
+    "It works in the caller's checkout (in another project or another task: that task's own source, else where its latest session works, else the project's default source) " +
+    "unless options.source ({ nodeId?, path }, on the caller's node when nodeId is left out) names another location (a directory not used yet is checked on its node). " +
     "Sessions share the checkout: coordinate file edits. Only start other agents when the user explicitly asks for delegation or parallel sessions. " +
     "Children report their latest outcome when their run settles, prompting idle parents or steering busy ones. Reports are not queued or retried. " +
     "Continue other work or end your turn rather than polling. Independent sessions require explicit result retrieval.",
@@ -603,6 +611,29 @@ function updateSession(context: CallContext, sessionId: string, updates: Paramet
   return readSession(context, sessionId);
 }
 
+export const SessionMoveSchema = Type.Object({
+  source: SessionSourceSchema,
+  whenRunEnds: Type.Boolean({ description: "It was running (as a session moving itself is): its run finishes where it is, and its next run works at source." }),
+});
+
+const move = sdkMethod({
+  description: "Move a session (\"current\": the caller itself) to another directory: { nodeId?, path }, on the caller's node when nodeId is left out " +
+    "(a directory not used yet is checked on its node). Its tools, files and Changes then work there. An idle session moves at once; " +
+    "a running one, the caller included, when its run ends: the run finishes where it is, and its next run works at the new place " +
+    "(movingTo shows it until then). Use it to move into a worktree instead of cd-ing there.",
+  params: [
+    { name: "sessionId", schema: Type.Union([Type.String({ minLength: 1 }), CurrentSchema]) },
+    { name: "to", schema: PlaceSchema },
+  ],
+  returns: SessionMoveSchema,
+  tags: ["sessions", "session", "move", "source", "worktree", "directory", "checkout", "node", "write"],
+  async run(context, sessionId, to) {
+    const id = sessionId === "current" ? requireCallingSession(context).id : sessionId;
+    readSessionRow(context, id);
+    return context.models.sessions.moveWhenIdle(id, requestedSource(context, to));
+  },
+});
+
 const setName = sdkMethod({
   description: "Rename a session, or pass null to clear its name. Names are trimmed and must not be blank.",
   params: [
@@ -641,13 +672,14 @@ const setArchived = sdkMethod({
 
 export const SESSIONS = {
   namespace: "sessions",
-  methods: { start, send, wait, list, current, get, entries, setModel, compact, contextUsage, setName, setPinned, setArchived },
+  methods: { start, send, wait, list, current, get, entries, setModel, compact, contextUsage, move, setName, setPinned, setArchived },
   types: {
     Session: SessionSchema,
     SessionSource: SessionSourceSchema,
     SessionModel: SessionModelSchema,
     ModelChoice: ModelChoiceSchema,
     SessionHandle: SessionHandleSchema,
+    SessionMove: SessionMoveSchema,
     SessionWaitResult: SessionWaitResultSchema,
     ContextUsage: ContextUsageSchema,
     MessageContent: MessageContentSchema,

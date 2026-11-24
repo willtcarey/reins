@@ -76,7 +76,7 @@ export function assertPlace(projectId: number | null, taskId: number | undefined
  * on the caller's `broadcast`) unless it is a background session. Clients' requests come through
  * `Sessions.create`, which checks them first; this is the step that keeps the row, for that and for the
  * server's own sessions (a task generator's utility session). It works in `opts.sourceId`, else inherits a source: its parent's,
- * else its task's most recently active session's, else its project's default source. A session of no project needs
+ * else its task's own, else its task's most recently active session's, else its project's default source. A session of no project needs
  * a source (it has nothing to inherit from), and has no task; a task must be of the session's project.
  * Placement is server policy, not a live connectivity check: a session whose node is not connected is
  * created, and its runs wait for the node to prepare the checkout and run tools. Nothing here opens a
@@ -162,9 +162,14 @@ function chooseSource(projectId: number | null, opts: SessionCreationOptions): S
   return inheritedSource(projectId, opts.taskId);
 }
 
-/** Where a new session of the project (and task) works when nothing names a place: its task's most recently
- * active session's location, else the project's default source (`SourceNotFoundError` without one). */
+/** Where a new session of the project (and task) works when nothing names a place: its task's own source,
+ * else its task's most recently active session's location, else the project's default source
+ * (`SourceNotFoundError` without one). The task's source comes first so that changing it moves the task's
+ * next sessions; a task without one follows its sessions. */
 export function inheritedSource(projectId: number, taskId?: number): Source {
-  const recent = taskId === undefined ? null : latestTaskSession(taskId);
+  if (taskId === undefined) return defaultSourceOf(projectId);
+  const own = getTask(taskId)?.source_id ?? null;
+  if (own !== null) return resolveSource(own);
+  const recent = latestTaskSession(taskId);
   return recent ? resolveSource(recent.source_id) : defaultSourceOf(projectId);
 }

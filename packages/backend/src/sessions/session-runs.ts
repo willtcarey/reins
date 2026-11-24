@@ -8,6 +8,7 @@
  * in progress is the live runtime's (`sessionActivity`, `models/session-activity.ts`): nothing durable
  * records it.
  */
+import { applyPendingMove } from "./session-ownership.js";
 import { finalReply, type FinalReply } from "../session-runtime/events.js";
 import { getDb } from "../app-globals.js";
 import { logger } from "../logger.js";
@@ -76,6 +77,8 @@ export async function runSettled(serverProcess: ServerProcess, { sessionId, runI
     }
     const activityState = reported || runStartedBeforeTaskClosed(sessionId, runId) ? null : "finished";
     updateActivityState(sessionId, activityState);
+    // A move asked for during the run (the session moving itself) takes effect now: its next run opens there.
+    applyPendingMove(sessionId, serverProcess.sessions);
   })();
   notifyUpdated(serverProcess, sessionId);
   tellSettled(serverProcess, session.source_extension, sessionId, tipId, outcome);

@@ -132,6 +132,7 @@ export function createReinsSdk<A extends HttpApi = HttpApi>(
       create: projects.create.bind(projects),
       update: projects.update.bind(projects),
       remove: projects.remove.bind(projects),
+      locations: projects.locations.bind(projects),
     } satisfies Projects),
     tasks: Object.freeze({
       list: tasks.list.bind(tasks),

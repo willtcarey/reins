@@ -80,7 +80,7 @@ export interface AutomationView {
   createdBySessionId: string | null;
   trigger: TriggerView;
   once: boolean;
-  source: number | Location | null;
+  source: Location | null;
   /** The project of the sessions it starts; null: none. */
   projectId: number | null;
   model: OwnSessionModel | null;
@@ -112,7 +112,7 @@ export interface NewAutomation {
   cwd: string | null;
   timeoutMs: number | null;
   once: boolean;
-  source: number | Location | null;
+  source: Location | null;
   projectId: number | null;
   model: OwnSessionModel | null;
   compactAboveTokens: number | null;

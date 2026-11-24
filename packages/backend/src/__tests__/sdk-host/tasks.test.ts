@@ -4,6 +4,7 @@ import { Value } from "@sinclair/typebox/value";
 import { buildApiObject } from "../../sdk-host/scripts.js";
 import { TaskSchema } from "../../sdk-host/projects.js";
 import { createProject } from "../project-fixture.js";
+import { SEEDED_NODE_ID } from "../helpers/loopback-node.js";
 import { createTask, getTask } from "../../task-store.js";
 import { useTestDb } from "../helpers/test-db.js";
 import { useTestRepo } from "../helpers/test-repo.js";
@@ -28,6 +29,25 @@ describe("reins.tasks across projects", () => {
     const ids = async (...args: unknown[]) => Value.Parse(Type.Array(TaskSchema), await reins.tasks.list(...args)).map(task => task.id);
     expect(await ids(undefined, other.id)).toEqual([created.id]);
     expect(await ids()).toEqual([local.id]);
+  });
+
+  test("creates a task working in a source of its own: a path on the caller's node, or a node and a path", async () => {
+    const home = createProject("Home", repo.dir, "main");
+    const reins = buildApiObject(scriptContext(loopback.state, { projectId: home.id }));
+    const onCallersNode = Value.Parse(TaskSchema, await reins.tasks.create("Here", "Work", undefined, undefined, { source: { path: repo.dir } }));
+    const located = Value.Parse(TaskSchema, await reins.tasks.create("There", "Work", undefined, undefined, { source: { nodeId: SEEDED_NODE_ID, path: repo.dir } }));
+
+    for (const task of [onCallersNode, located]) expect(task.source).toEqual({ nodeId: SEEDED_NODE_ID, path: repo.dir });
+    expect(Value.Parse(TaskSchema, await reins.tasks.create("Nowhere", "Work")).source).toBeNull();
+  });
+
+  test("changes a task's source to a path on the caller's node, or clears it", async () => {
+    const home = createProject("Home", repo.dir, "main");
+    const reins = buildApiObject(scriptContext(loopback.state, { projectId: home.id }));
+    const task = createTask(home.id, "Moves", null, null);
+
+    expect(Value.Parse(TaskSchema, await reins.tasks.update(task.id, { source: { path: repo.dir } })).source).toEqual({ nodeId: SEEDED_NODE_ID, path: repo.dir });
+    expect(Value.Parse(TaskSchema, await reins.tasks.update(task.id, { source: null })).source).toBeNull();
   });
 
   test("gets, updates, closes and reopens a task of another project by its ID", async () => {

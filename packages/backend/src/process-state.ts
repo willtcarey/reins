@@ -94,7 +94,7 @@ export function createOpenSessions({ idleMs = RUNTIME_IDLE_MS, now = Date.now }:
     );
   };
   return {
-    live, opening, eventSeqs: new Map(), submissions: new Map(), pauseGate: new PauseGate(),
+    live, opening, eventSeqs: new Map(), submissions: new Map(), pendingMoves: new Map(), pauseGate: new PauseGate(),
     retire() {
       // Built by earlier apps: the next open of each session uses the new code.
       for (const [sessionId, entry] of live) {

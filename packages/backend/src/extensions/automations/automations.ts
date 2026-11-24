@@ -38,8 +38,8 @@ export type TriggerRequest =
 
 export type TargetRequest =
   | { session: string }
-  | { own: { source: number | Location; projectId?: number; model?: OwnSessionModel; compactAboveTokens?: number } }
-  | { new: { source: number | Location; projectId?: number; model?: OwnSessionModel; background?: boolean } };
+  | { own: { source: Location; projectId?: number; model?: OwnSessionModel; compactAboveTokens?: number } }
+  | { new: { source: Location; projectId?: number; model?: OwnSessionModel; background?: boolean } };
 
 export interface CreateRequest {
   trigger: TriggerRequest;

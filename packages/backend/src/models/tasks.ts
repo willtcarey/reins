@@ -27,11 +27,13 @@ import { clearFinishedActivityForTasks, getSession } from "../session-store.js";
 import { slugifyBranchName } from "../branch-name.js";
 import type { Git, DiffStats } from "../git.js";
 import type { Broadcast } from "./broadcast.js";
-import type { Nodes } from "./nodes.js";
 import { logger } from "../logger.js";
 import { sessionActivity } from "./session-activity.js";
 import type { ServerProcess } from "../state.js";
 import { closeSessionRuntimes } from "../session-runtime/live.js";
+import { RequestRefused } from "../errors.js";
+import { CheckoutNotFoundError, ensureSource, resolveSource, SourceModel } from "./sources.js";
+import { NodeNotFoundError, type Nodes } from "./nodes.js";
 
 // ---------------------------------------------------------------------------
 // Domain errors
@@ -49,13 +51,33 @@ export class TaskHasActiveSessionsError extends Error {
   }
 }
 
+/** A task cannot work where it is asked to; its message says why, to whoever asked (HTTP: 400). */
+export class TaskSourceRefused extends RequestRefused {
+  constructor(message: string) {
+    super(message);
+    this.name = "TaskSourceRefused";
+  }
+}
+
 export interface CreateTaskParams {
   title: string;
   description: string;
+  /** Where its sessions start when nothing else places them (`inheritedSource`): a node and a path there (a
+   * directory not known yet is checked on its node, `ensureSource`). Left out, its project's default. */
+  source?: { nodeId: string; path: string };
   /** Its own branch: its sessions work on it. */
   branch_name?: string;
   /** Give it a branch of its own named from its title, when `branch_name` is not given. */
   branch?: boolean;
+}
+
+/** What `ProjectTasks.update` changes; what it leaves out is kept. */
+export interface TaskUpdate {
+  title?: string;
+  description?: string | null;
+  base_commit?: string;
+  /** A node and a path (`CreateTaskParams.source`), or null for none: its project's default source. */
+  source?: { nodeId: string; path: string } | null;
 }
 
 export interface TaskWithDiffStats extends TaskListItem {
@@ -80,16 +102,33 @@ export class ProjectTasks {
    * Create a task and broadcast it. Touches no checkout. It has a branch of its own when one is given or asked
    * for (`branch`: named from the title); its sessions then work on it (the Task branches extension makes it,
    * or adopts one of that name that exists, where they work). A name derived from the title that another of the
-   * project's tasks has gets a suffix; a name given is kept, to adopt that branch.
+   * project's tasks has gets a suffix; a name given is kept, to adopt that branch. A source is checked first
+   * (`ensureTaskSource`).
    */
   async create(params: CreateTaskParams): Promise<TaskRow> {
+    const sourceId = params.source === undefined ? null : await this.ensureTaskSource(params.source);
     const given = params.branch_name?.trim();
     let branchName = given || (params.branch ? slugifyBranchName(params.title) : null);
     if (!given && branchName && projectHasTaskBranch(this.projectId, branchName)) branchName = `${branchName}-${Date.now().toString(36).slice(-4)}`;
 
-    const task = createTask(this.projectId, params.title.trim(), params.description?.trim() || null, branchName);
+    const task = createTask(this.projectId, params.title.trim(), params.description?.trim() || null, branchName, sourceId);
     this.broadcast({ type: "task_updated", projectId: this.projectId });
     return task;
+  }
+
+  /**
+   * The ID of the source a task of the project may be given (`CreateTaskParams.source`), made if it is a new
+   * location. Any directory may be one, another project's checkout too: whoever creates the task knows where its
+   * work is. Throws `TaskSourceRefused` for an unknown node or a path that is not a directory there; a node that
+   * cannot answer about a new location fails as it is.
+   */
+  async ensureTaskSource(location: { nodeId: string; path: string }): Promise<number> {
+    try {
+      return (await ensureSource(location.nodeId, location.path, this.nodes)).id;
+    } catch (error) {
+      if (error instanceof NodeNotFoundError || error instanceof CheckoutNotFoundError) throw new TaskSourceRefused(error.message);
+      throw error;
+    }
   }
 
   /**
@@ -113,7 +152,8 @@ export class ProjectTasks {
    * List tasks for a project, optionally filtered by status, enriching open ones with diff stats.
    *
    * A task with a branch of its own is measured against the base branch; one without, by the checkout's
-   * changes since the commit it started on (none before its first run). Per-task errors (e.g. a missing
+   * changes since the commit it started on (none before its first run). Each is measured in its own source
+   * when it has one, else in the project's default. Per-task errors (e.g. a missing
    * branch) are swallowed: the task is returned with `diffStats: null`.
    */
   async listWithDiffStats(
@@ -127,9 +167,11 @@ export class ProjectTasks {
         if (task.status !== "open") {
           return { ...task, diffStats: null };
         }
+        // A task's own checkout holds its work: the changes since its start are measured there.
+        const git = task.source_id === null ? this.git : new SourceModel(this.nodes.hub, resolveSource(task.source_id)).git;
         try {
-          const diffStats = task.branch_name ? await this.git.getDiffStats(task.branch_name, this.baseBranch)
-            : task.base_commit ? await this.git.getDiffStatsSince(task.base_commit)
+          const diffStats = task.branch_name ? await git.getDiffStats(task.branch_name, this.baseBranch)
+            : task.base_commit ? await git.getDiffStatsSince(task.base_commit)
             : null;
           return { ...task, diffStats };
         } catch {
@@ -140,13 +182,15 @@ export class ProjectTasks {
   }
 
   /**
-   * Update a task's title/description and broadcast the change.
+   * Update a task's title, description, base commit or source (`ensureTaskSource`; null: none) and broadcast the
+   * change. A new source moves no session: the task's next sessions start there (`inheritedSource`).
    *
    * Returns the updated row, or null if the task doesn't exist.
    */
-  update(taskId: number, updates: { title?: string; description?: string | null; base_commit?: string }): TaskRow | null {
+  async update(taskId: number, { source, ...updates }: TaskUpdate): Promise<TaskRow | null> {
     if (!this.get(taskId)) return null;
-    const updated = storeUpdateTask(taskId, updates);
+    const sourceId = source === undefined ? undefined : source === null ? null : await this.ensureTaskSource(source);
+    const updated = storeUpdateTask(taskId, { ...updates, ...(sourceId === undefined ? {} : { source_id: sourceId }) });
     if (updated) {
       this.broadcast({ type: "task_updated", projectId: this.projectId });
     }

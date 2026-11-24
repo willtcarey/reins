@@ -1,13 +1,14 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { MIGRATIONS, runMigrations } from "../migrations.js";
 import { openDatabase } from "../database.js";
 import { decrypt, encrypt, initEncryptionSecret } from "../crypto.js";
 import { mcp } from "../extensions/mcp/index.js";
+import { automationsMigrations } from "../extensions/automations/migrations.js";
 import { setDb, resetDb } from "../app-globals.js";
 import { createProject } from "./project-fixture.js";
 import { createSession } from "../session-store.js";
@@ -861,6 +862,51 @@ describe("migrations", () => {
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
       db.close();
+    }
+  });
+
+  test("070 turns the source IDs the automations extension keeps into the locations they are; one that is gone cancels its automation", () => {
+    const dir = mkdtempSync(join(tmpdir(), "reins-070-"));
+    const db = openDatabase(join(dir, "reins.db"));
+    try {
+      runMigrations(db, MIGRATIONS.filter(([name]) => name < "070"));
+      db.exec("INSERT INTO sources (id, node_id, path) VALUES (24, 'internal', '/home/me/notes')");
+      const extensionDir = join(dir, "extensions", "automations");
+      mkdirSync(extensionDir, { recursive: true });
+      const before = openDatabase(join(extensionDir, "db.sqlite"));
+      automationsMigrations[0]!.up(before);
+      const insert = before.query("INSERT INTO automations (id, target, trigger, schedule, timezone, source_json, next_run_at, created_at) VALUES (?, 'new', 'schedule', '1h', 'UTC', ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+      insert.run(1, "24");
+      insert.run(2, JSON.stringify({ nodeId: "laptop", path: "/src" }));
+      insert.run(3, "99");
+      insert.run(4, null);
+      before.close();
+
+      runMigrations(db);
+
+      const extension = openDatabase(join(extensionDir, "db.sqlite"));
+      expect(extension.query("SELECT id, json(source_json) AS source, cancelled_at IS NOT NULL AS cancelled, cancel_reason FROM automations ORDER BY id").all()).toEqual([
+        { id: 1, source: JSON.stringify({ nodeId: "internal", path: "/home/me/notes" }), cancelled: 0, cancel_reason: null },
+        { id: 2, source: JSON.stringify({ nodeId: "laptop", path: "/src" }), cancelled: 0, cancel_reason: null },
+        { id: 3, source: "99", cancelled: 1, cancel_reason: "Its source, 99, is no longer known" },
+        { id: 4, source: null, cancelled: 0, cancel_reason: null },
+      ]);
+      extension.close();
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("070 needs no automations database: none is made", () => {
+    const dir = mkdtempSync(join(tmpdir(), "reins-070-"));
+    const db = openDatabase(join(dir, "reins.db"));
+    try {
+      runMigrations(db);
+      expect(existsSync(join(dir, "extensions", "automations"))).toBe(false);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

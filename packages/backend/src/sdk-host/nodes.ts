@@ -34,10 +34,22 @@ export const LocationSchema = Type.Object({
   path: Type.String({ minLength: 1, description: "An absolute path on the node." }),
 });
 
+/** A location a script names: a path, on the caller's node unless `nodeId` names another. */
+export const PlaceSchema = Type.Object({
+  nodeId: Type.Optional(Type.String({ minLength: 1, description: "The node's ID; left out, the calling session's node." })),
+  path: Type.String({ minLength: 1, description: "An absolute path on the node." }),
+}, { description: "A directory on a node (the calling session's when nodeId is left out). One not used yet is checked on its node." });
+
+/** The location a script or extension names (`PlaceSchema`), on the caller's node when it names a path only. */
+export function requestedSource(context: CallContext, place: { nodeId?: string; path: string }): { nodeId: string; path: string } {
+  if (place.nodeId !== undefined) return { nodeId: place.nodeId, path: place.path };
+  if (context.caller.kind !== "session") throw new Error("A source's nodeId is required: an extension has no node of its own");
+  return { nodeId: context.caller.session.source.record.node_id, path: place.path };
+}
+
 export const ProjectRefSchema = Type.Object({ id: Type.Number(), name: Type.String() });
 
 export const NodeSourceSchema = Type.Object({
-  sourceId: Type.Number(),
   path: Type.String({ description: "The source's absolute path on the node." }),
   projects: Type.Array(ProjectRefSchema, { description: "The projects whose sessions work there, or whose default source it is." }),
 });
@@ -131,7 +143,7 @@ const get = sdkMethod({
     const model = namedNode(context, node);
     if (model.removed) throw new Error(`Node removed: ${model.id}`);
     const view = model.view();
-    return { ...nodeSummary(context, view), sources: view.sources.map(source => ({ sourceId: source.id, path: source.path, projects: source.projects })) };
+    return { ...nodeSummary(context, view), sources: view.sources.map(source => ({ path: source.path, projects: source.projects })) };
   },
 });
 
@@ -299,6 +311,7 @@ export const NODES = {
     NodeSource: NodeSourceSchema,
     ProjectRef: ProjectRefSchema,
     Location: LocationSchema,
+    Place: PlaceSchema,
     NodeReload: NodeReloadSchema,
     NodeRunResult: NodeRunResultSchema,
     NodeCopyResult: NodeCopyResultSchema,

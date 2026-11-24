@@ -297,6 +297,9 @@ export interface OpenSessions {
   /** The tail of each session's submission chain while it has submissions in progress: a session's
    * submissions (prompt, steer, model changes) apply one at a time, in arrival order, across apps. */
   readonly submissions: Map<string, Promise<void>>;
+  /** The source each running session moves to when its run ends (`scheduleSessionMove`): kept for the life
+   * of the process, across apps; a restart drops it, and the session stays where it is. */
+  readonly pendingMoves: Map<string, number>;
   readonly pauseGate: PauseGate;
   /** Closes the runtimes idle `RUNTIME_IDLE_MS` and the retired ones now idle (every `IDLE_SWEEP_INTERVAL_MS`). */
   sweep(): void;

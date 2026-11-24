@@ -18,8 +18,11 @@ export const ScheduleParam = Type.String({
 });
 export const TimezoneParam = Type.String({ description: "An IANA timezone for daily and cron times, e.g. \"Europe/London\". Default: the server's." });
 export const LocationSchema = Type.Object({ nodeId: Type.String(), path: Type.String({ description: "An absolute directory on the node." }) });
-export const SourceParam = Type.Union([Type.Integer({ description: "A source's ID." }), LocationSchema], {
-  description: "target \"own\" or \"new\": where its sessions work. Default: the calling session's source (its directory), with no project.",
+export const SourceParam = Type.Object({
+  nodeId: Type.Optional(Type.String({ description: "The node; left out, the calling session's." })),
+  path: Type.String({ description: "An absolute directory on the node." }),
+}, {
+  description: "target \"own\" or \"new\": where its sessions work, { nodeId?, path }. Default: the calling session's directory, with no project.",
 });
 export const ModelParam = Type.Object({
   provider: Type.String(),
@@ -74,7 +77,7 @@ export const AutomationSchema = Type.Object({
     Type.Object({ kind: Type.Literal("command"), command: Type.String(), every: Type.String(), node: Type.String(), cwd: nullable(Type.String()), timeoutMs: nullable(Type.Integer()) }),
   ]),
   once: Type.Boolean({ description: "Cancelled once it delivered its message." }),
-  source: nullable(Type.Union([Type.Integer(), LocationSchema])),
+  source: nullable(LocationSchema),
   projectId: nullable(Type.Integer(), "The project of the sessions it starts; null: none."),
   model: nullable(ModelParam),
   compactAboveTokens: nullable(Type.Integer()),
@@ -147,7 +150,7 @@ export function automationsScripting(automations: Automations, sessions: Pick<Se
         : trigger;
       const chosen = project ?? (project === undefined && target === "new" ? "this" : null);
       const projectId = chosen === "this" ? caller.projectId : chosen;
-      const place = { source: source ?? caller.source.id, ...(projectId === null ? {} : { projectId }), ...(model ? { model } : {}) };
+      const place = { source: { nodeId: source?.nodeId ?? caller.source.nodeId, path: source?.path ?? caller.source.path }, ...(projectId === null ? {} : { projectId }), ...(model ? { model } : {}) };
       return automations.create({
         ...rest,
         trigger: resolved,

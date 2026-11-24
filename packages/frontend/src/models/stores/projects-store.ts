@@ -16,12 +16,14 @@ import type { NodeView } from "@backend/models/node.js";
 import type { SessionCreateRequest } from "@backend/routes/project-sessions.js";
 import type { InboundEventSource } from "../ws-client.js";
 import { ReinsHttpError } from "@reins/client";
+import type { TaskChanges, TaskCreation } from "@reins/sdk";
 import { api } from "../api.js";
 import type { SessionMoveTargetView } from "@backend/routes/sessions.js";
 import {
   compareSessionListItems,
   isSessionListItem,
   loadMoveTargets,
+  loadProjectLocations,
   moveSession,
   ProjectStore,
   setSessionUnread,
@@ -168,7 +170,7 @@ export class ProjectsStore {
   async updateTask(
     projectId: number,
     taskId: number,
-    updates: { title?: string; description?: string | null },
+    updates: TaskChanges,
   ): Promise<{ ok: true } | { error: string }> {
     const store = this.peekStore(projectId);
     if (!store) return { error: "No project data" };
@@ -181,7 +183,7 @@ export class ProjectsStore {
     return store.deleteTask(taskId);
   }
 
-  async generateTask(projectId: number, prompt: string, options: { branch?: boolean } = {}): Promise<{ ok: true } | { error: string }> {
+  async generateTask(projectId: number, prompt: string, options: TaskCreation = {}): Promise<{ ok: true } | { error: string }> {
     const store = this.peekStore(projectId);
     if (!store) return { error: "No project data" };
     return store.generateTask(prompt, options);
@@ -225,6 +227,10 @@ export class ProjectsStore {
 
   loadMoveTargets(sessionId: string): Promise<SessionMoveTargetView[] | { error: string }> {
     return loadMoveTargets(sessionId);
+  }
+
+  loadProjectLocations(projectId: number): ReturnType<typeof loadProjectLocations> {
+    return loadProjectLocations(projectId);
   }
 
   moveSession(sessionId: string, nodeId: string, path: string): Promise<{ ok: true } | { error: string }> {

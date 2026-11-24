@@ -194,11 +194,20 @@ export interface Location {
   readonly path: string;
 }
 
+/** A location as a caller names it: a path, on the calling session's node unless `nodeId` names another (an
+ * extension has no node of its own, and names one). */
+export interface Place {
+  readonly nodeId?: string;
+  readonly path: string;
+}
+
 /** A session as the server has it now. */
 export interface SessionInfo {
   readonly id: string;
-  /** Where it works: its source (a location, with its ID). */
-  readonly source: Location & { readonly id: number };
+  /** Where it works: its source, a node and a directory there. */
+  readonly source: Location;
+  /** Where it moves when its run ends (`Sessions.move` while it runs); null when no move waits. */
+  readonly movingTo: Location | null;
   /** Its project; null for a session of no project, which has no task. */
   readonly projectId: number | null;
   readonly taskId: number | null;
@@ -299,10 +308,9 @@ export interface SessionStartOptions {
   readonly projectId?: number | "current";
   /** A task of its project; `"current"` the calling session's; null for a session of no task. */
   readonly taskId?: number | null | "current";
-  /** Where it works: a source's ID, or a node and path (a directory no session used yet is checked on its
-   * node). Without it, the caller's (in its project), else the project's: its task's latest session's source,
-   * else its default source. */
-  readonly source?: number | Location | null;
+  /** Where it works (a directory no session used yet is checked on its node). Without it, the caller's (in its
+   * project and task), else the task's: its own source, else its latest session's, else the project's default. */
+  readonly source?: Place | null;
   /** Its model; without it, the caller's, else the `default_model` setting's. */
   readonly model?: ModelChoice;
   /** Its name; without it, it is named as any session is. */
@@ -456,6 +464,10 @@ export interface Sessions {
   /** Sets its model from its next turn on; `thinkingLevel` defaults to its own. Rejects for a model the server
    * does not have. */
   setModel(sessionId: string, provider: string, modelId: string, thinkingLevel?: ThinkingLevel): Promise<SessionInfo>;
+  /** Moves it (`"current"`: the calling session) to another directory (a directory not used yet is checked on its
+   * node): at once when it is idle; when its run ends when it runs, the caller's own included (the run finishes
+   * where it is; `movingTo` shows the move until then). An extension names the node. */
+  move(sessionId: string | "current", to: Place): Promise<{ readonly source: Location; readonly whenRunEnds: boolean }>;
   /** Renames it (trimmed, not blank), or with null gives it back its fallback label. */
   setName(sessionId: string, name: string | null): Promise<SessionInfo>;
   setPinned(sessionId: string, pinned: boolean): Promise<SessionInfo>;
@@ -575,7 +587,7 @@ export interface ProjectInfo {
   /** The branch its tasks' branches start from and its diffs compare with. */
   readonly baseBranch: string;
   /** Its default source: where it was created, where a new session of it works unless told otherwise. */
-  readonly defaultSourceId: number | null;
+  readonly defaultSource: Location | null;
   readonly createdAt: string;
   readonly lastOpenedAt: string;
 }
@@ -605,6 +617,8 @@ export interface TaskInfo {
   /** What its changes are measured from: where its branch begins, else the commit checked out when its first
    * run started; null before that. */
   readonly baseCommit: string | null;
+  /** Where its sessions start when nothing else places them (a worktree, say); null: its project's default source. */
+  readonly source: Location | null;
   readonly status: "open" | "closed";
   /** When it was closed; null while it is open. Reopening it clears this. */
   readonly closedAt: string | null;
@@ -612,11 +626,18 @@ export interface TaskInfo {
   readonly updatedAt: string;
 }
 
+/** How `Tasks.create` makes a task, besides its title, description, branch and project. */
+export interface TaskCreateOptions {
+  readonly source?: Place;
+}
+
 /** What `Tasks.update` changes; what it leaves out is kept. */
 export interface TaskChanges {
   readonly title?: string;
   readonly description?: string;
   readonly baseCommit?: string;
+  /** Where its next sessions start; null: its project's default source. Its sessions already made stay where they are. */
+  readonly source?: Place | null;
 }
 
 /** Tasks, of any project; a project left out (or `"current"`) is the calling session's, which an extension
@@ -629,8 +650,10 @@ export interface Tasks {
   /** The calling session's task, or null for a session of no task; an extension has none, and is refused. */
   current(): Promise<TaskInfo | null>;
   /** Creates a task; no checkout is touched. With `branchName`, the task has that branch of its own: before each
-   * run its sessions' checkout is put on it (made there if missing). Without, it has none. */
-  create(title: string, description: string, branchName?: string, projectId?: number | "current"): Promise<TaskInfo>;
+   * run its sessions' checkout is put on it (made there if missing). Without, it has none. With `options.source`
+   * (a path on a node: the calling session's node when `nodeId` is left out; a directory not used yet is checked
+   * on its node), its sessions start there, not in the project's default source. */
+  create(title: string, description: string, branchName?: string, projectId?: number | "current", options?: TaskCreateOptions): Promise<TaskInfo>;
   update(taskId: number, changes: TaskChanges): Promise<TaskInfo>;
   close(taskId: number): Promise<TaskInfo>;
   reopen(taskId: number): Promise<TaskInfo>;
@@ -778,7 +801,7 @@ export interface NodeInfo {
 
 export interface NodeDetail extends NodeInfo {
   /** The sources in use on it, by path, each with the projects whose sessions work there or whose default source it is. */
-  readonly sources: readonly { readonly sourceId: number; readonly path: string; readonly projects: readonly { readonly id: number; readonly name: string }[] }[];
+  readonly sources: readonly { readonly path: string; readonly projects: readonly { readonly id: number; readonly name: string }[] }[];
 }
 
 /**

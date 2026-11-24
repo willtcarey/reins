@@ -146,10 +146,10 @@ describe("execute tool", () => {
       const tool = makeTool();
       // repo.dir is the home of the project created in beforeEach
       const result = await executeTool(tool, "c-dup", {
-        code: `return (await reins.projects.create("Shared", ${JSON.stringify(repo.dir)})).defaultSourceId`,
+        code: `return (await reins.projects.create("Shared", ${JSON.stringify(repo.dir)})).defaultSource`,
       }, undefined, undefined);
 
-      expect(textOf(result)).toBe(String(project.default_source_id));
+      expect(JSON.parse(textOf(result))).toEqual({ nodeId: SEEDED_NODE_ID, path: repo.dir });
     });
   });
 

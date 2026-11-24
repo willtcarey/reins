@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { logger } from "./logger.js";
 import { canonicalizeMessageContentMigration } from "./migrations/canonicalize-message-content.js";
+import { automationSourcesAsLocations } from "./migrations/automation-sources-as-locations.js";
 import { moveMcpServersToExtension } from "./migrations/move-mcp-servers.js";
 import { sourcesWithoutProjects } from "./migrations/sources-without-projects.js";
 
@@ -922,6 +923,18 @@ export const MIGRATIONS: Migration[] = [
       public_key TEXT NOT NULL,
       private_key TEXT NOT NULL
     );`,
+  ],
+  [
+    // A task may name where its sessions work (a worktree, say): its first session starts there, and a later
+    // one with no other place inherits it (`inheritedSource`). Null: its project's default source.
+    "069_task_sources",
+    "ALTER TABLE tasks ADD COLUMN source_id INTEGER REFERENCES sources(id);",
+  ],
+  [
+    // Scripts name a session's place as a node and a path, not a source's ID: the automations extension's
+    // stored IDs become the locations they are.
+    "070_automation_sources_as_locations",
+    automationSourcesAsLocations,
   ],
 ];
 

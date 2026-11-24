@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Tasks } from "@reins/sdk";
 import { TaskForm } from "../../../../extensions/sidebar/projects/task-form.js";
-import { collectTemplateEventListeners, submitDialog } from "../../../helpers/lit-template.js";
+import { collectTemplateEventListeners, collectTemplateProperties, submitDialog } from "../../../helpers/lit-template.js";
 
 const originalInput = globalThis.HTMLInputElement;
 const originalTextArea = globalThis.HTMLTextAreaElement;
@@ -48,5 +48,18 @@ describe("TaskForm", () => {
     submitDialog(branched.render());
     await Bun.sleep(1);
     expect(created).toEqual([{ request: "Add dark mode", options: { branch: true } }]);
+  });
+
+  test("creates a task working in the directory chosen for it", async () => {
+    const form = open();
+    form.projects = { list: () => [], locations: async () => [] };
+    fire(form, "input", { value: "Work in the worktree" });
+    const [choose] = collectTemplateProperties(form.render(), "choose");
+    if (typeof choose !== "function") throw new Error("No source choice");
+    choose({ nodeId: "laptop", path: "/src/reins-worktree" });
+    submitDialog(form.render());
+    await Bun.sleep(1);
+
+    expect(created).toEqual([{ request: "Work in the worktree", options: { branch: false, source: { nodeId: "laptop", path: "/src/reins-worktree" } } }]);
   });
 });

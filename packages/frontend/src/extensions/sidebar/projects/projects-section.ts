@@ -98,9 +98,9 @@ export class ProjectsSection extends LitElement {
   private async handleSaveTask(event: CustomEvent<SaveTaskDetail>) {
     const task = this.editedTask;
     if (!task || !this.reins) return;
-    const { taskId, title, description } = event.detail;
+    const { taskId, title, description, source } = event.detail;
     try {
-      await this.reins.tasks.update(task.projectId, taskId, { title, description });
+      await this.reins.tasks.update(task.projectId, taskId, { title, description, ...(source === undefined ? {} : { source }) });
       this.taskDetail?.saveComplete();
     } catch (error) {
       this.taskDetail?.saveComplete(errorMessage(error));
@@ -206,8 +206,8 @@ export class ProjectsSection extends LitElement {
         </div>
       </div>
 
-      <task-form .tasks=${reins.tasks}></task-form>
-      <task-detail></task-detail>
+      <task-form .tasks=${reins.tasks} .projects=${reins.projects}></task-form>
+      <task-detail .projects=${reins.projects}></task-detail>
       <project-form .reins=${reins}></project-form>
     `;
   }

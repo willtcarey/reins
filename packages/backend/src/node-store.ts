@@ -29,13 +29,14 @@ export function defaultSource(projectId: number): Source | null {
 export interface NodePaths { id: string; name: string; paths: string[] }
 
 /** Every node not removed, in name order, each with the paths `projectId`'s sessions used there, most
- * recently used first (its default source first on its node when no session used it); no paths without a project. */
+ * recently used first, then its default source and its tasks' sources no session used; no paths without a project. */
 export function listNodePathsForProject(projectId: number | null): NodePaths[] {
   const nodes = getDb().query<{ id: string; name: string }, []>("SELECT id, name FROM nodes WHERE removed_at IS NULL ORDER BY name, id").all();
   if (projectId === null) return nodes.map(node => ({ ...node, paths: [] }));
   const used = getDb().query<{ node_id: string; path: string }, [number, number]>(`SELECT sources.node_id, sources.path FROM sources
       LEFT JOIN sessions ON sessions.source_id = sources.id AND sessions.project_id = ?1
     WHERE sessions.id IS NOT NULL OR sources.id = (SELECT default_source_id FROM projects WHERE id = ?2)
+      OR sources.id IN (SELECT source_id FROM tasks WHERE project_id = ?2)
     GROUP BY sources.id ORDER BY MAX(sessions.updated_at) DESC NULLS LAST, sources.id`).all(projectId, projectId);
   return nodes.map(node => ({ ...node, paths: used.filter(source => source.node_id === node.id).map(source => source.path) }));
 }
@@ -56,15 +57,16 @@ export function listNodes(): NodeRow[] {
   return getDb().query<NodeRow, []>(`SELECT ${NODE_COLUMNS} FROM nodes WHERE removed_at IS NULL ORDER BY name, id`).all();
 }
 
-/** A source on a node in use, with the projects that use it: whose sessions work there, or whose default source it is. */
+/** A source on a node in use, with the projects that use it: whose sessions or tasks work there, or whose default source it is. */
 export interface NodeSource { id: number; path: string; projects: Array<{ id: number; name: string }> }
 
-/** The sources in use on the node (by a session, or as a project's default source), by path. */
+/** The sources in use on the node (by a session or a task, or as a project's default source), by path. */
 export function listSourcesOnNode(nodeId: string): NodeSource[] {
   const rows = getDb().query<{ id: number; path: string; projectId: number | null; projectName: string | null }, [string]>(`SELECT sources.id, sources.path,
       projects.id AS projectId, projects.name AS projectName
     FROM sources
-      LEFT JOIN (SELECT DISTINCT source_id, project_id FROM sessions UNION SELECT default_source_id, id FROM projects) used ON used.source_id = sources.id
+      LEFT JOIN (SELECT DISTINCT source_id, project_id FROM sessions UNION SELECT default_source_id, id FROM projects
+        UNION SELECT source_id, project_id FROM tasks WHERE source_id IS NOT NULL) used ON used.source_id = sources.id
       LEFT JOIN projects ON projects.id = used.project_id
     WHERE sources.node_id = ? AND used.source_id IS NOT NULL
     ORDER BY sources.path, sources.id, projects.name, projects.id`).all(nodeId);

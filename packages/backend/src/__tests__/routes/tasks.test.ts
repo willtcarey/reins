@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach } from "bun:test";
 import { useTestDb } from "../helpers/test-db.js";
 import { makeRequest } from "../helpers/request.js";
 import { createAppState, stubRuntime, useLoopbackState } from "../helpers/app-state.js";
-import { useTestRepo, createTestRepo, commitFile } from "../helpers/test-repo.js";
+import { useTestRepo, createTestRepo, commitFile, git } from "../helpers/test-repo.js";
 import { buildRouter } from "../../routes/index.js";
 import { createProject } from "../project-fixture.js";
 import { createTask, getTask, recordTaskStart, setTaskStatus } from "../../task-store.js";
@@ -15,6 +15,8 @@ import { openSessionRuntime } from "../../session-runtime/live.js";
 import { setApiKeyCredential } from "../../auth-credentials-store.js";
 import { setSetting } from "../../settings-store.js";
 import { getDb } from "../../app-globals.js";
+import { findSource, upsertSource } from "../../node-store.js";
+import { SEEDED_NODE_ID } from "../helpers/loopback-node.js";
 
 describe("task routes", () => {
   let state: ReturnType<typeof createAppState>;
@@ -74,6 +76,22 @@ describe("task routes", () => {
       const body: { id: number; diffStats: unknown }[] = await res!.json();
       expect(body.find(task => task.id === started.id)?.diffStats).toEqual({ additions: 2, removals: 0 });
       expect(body.find(task => task.id === unstarted.id)?.diffStats).toBeNull();
+    });
+
+    test("measures a task with a source of its own in that checkout, and names it", async () => {
+      const worktree = `${repo.dir}-worktree`;
+      await git(repo.dir, ["worktree", "add", worktree, "-b", "work/elsewhere"]);
+      try {
+        const source = findSource(SEEDED_NODE_ID, worktree) ?? upsertSource(SEEDED_NODE_ID, worktree);
+        const task = createTask(projectId, "Elsewhere", null, null, source.id);
+        recordTaskStart(task.id, { branch: "work/elsewhere", commit: (await localGit(worktree).revParse("HEAD")) });
+        await commitFile(worktree, "work.txt", "one\ntwo\nthree\n", "Work");
+
+        const res = await router.handle(makeRequest("GET", `/api/projects/${projectId}/tasks`), state);
+        expect(await res!.json()).toEqual([expect.objectContaining({ id: task.id, source_id: source.id, source_node_id: SEEDED_NODE_ID, source_path: worktree, diffStats: { additions: 3, removals: 0 } })]);
+      } finally {
+        await git(repo.dir, ["worktree", "remove", "--force", worktree]);
+      }
     });
 
     test("with the source's node offline, still lists tasks, without diffStats", async () => {
@@ -209,6 +227,18 @@ describe("task routes", () => {
       expect(await res!.json()).toMatchObject({ description: null });
     });
 
+    test("changes or clears a task's source, refusing one that is not a directory", async () => {
+      const task = createTask(projectId, "Moves", null, null);
+      const patch = (body: unknown) => router.handle(makeRequest("PATCH", `/api/projects/${projectId}/tasks/${task.id}`, body), state);
+
+      const moved = await patch({ source: { nodeId: SEEDED_NODE_ID, path: repo.dir } });
+      expect(await moved!.json()).toMatchObject({ source_id: findSource(SEEDED_NODE_ID, repo.dir)!.id });
+      const refused = await patch({ source: { nodeId: SEEDED_NODE_ID, path: "/nonexistent/reins-route-update" } });
+      expect(refused!.status).toBe(400);
+      expect((await patch({ source: { path: repo.dir } }))!.status).toBe(400);
+      expect(await (await patch({ source: null }))!.json()).toMatchObject({ source_id: null });
+    });
+
     test("returns 404 for nonexistent task", async () => {
       const res = await router.handle(
         makeRequest("PATCH", `/api/projects/${projectId}/tasks/9999`, { title: "Nope" }),
@@ -334,6 +364,32 @@ describe("task routes", () => {
       } finally {
         unregisterPiProvider(provider.provider.id);
       }
+    });
+
+    test("creates the task in the source it names, and refuses a source that is not a directory, creating nothing", async () => {
+      const provider = fauxProvider({ provider: "task-generator-source", models: [{ id: "fake", contextWindow: 200_000, maxTokens: 1_000 }] });
+      const answer = () => fauxAssistantMessage(JSON.stringify({ title: "In a worktree", description: "Work there.", branch_name: "task/worktree" }));
+      provider.setResponses([answer, answer]);
+      registerPiProvider(provider.provider);
+      setApiKeyCredential(provider.provider.id, "test-key");
+      setSetting("utility_model", { provider: provider.provider.id, modelId: "fake", runtimeType: "pi", thinkingLevel: "minimal" });
+      try {
+        const created = await router.handle(makeRequest("POST", `/api/projects/${projectId}/tasks/generate`, { prompt: "Work there", source: { nodeId: SEEDED_NODE_ID, path: repo.dir } }), state);
+        expect(created!.status).toBe(201);
+        expect(await created!.json()).toMatchObject({ title: "In a worktree", source_id: findSource(SEEDED_NODE_ID, repo.dir)!.id });
+
+        const refused = await router.handle(makeRequest("POST", `/api/projects/${projectId}/tasks/generate`, { prompt: "Work nowhere", source: { nodeId: SEEDED_NODE_ID, path: "/nonexistent/reins-route-source" } }), state);
+        expect(refused!.status).toBe(400);
+        expect((await refused!.json()).error).toContain("Directory does not exist: /nonexistent/reins-route-source");
+        expect(getDb().query("SELECT title FROM tasks").all()).toEqual([{ title: "In a worktree" }]);
+      } finally {
+        unregisterPiProvider(provider.provider.id);
+      }
+    });
+
+    test("returns 400 for a source that is not a location", async () => {
+      const res = await router.handle(makeRequest("POST", `/api/projects/${projectId}/tasks/generate`, { prompt: "Work", source: { path: "/tmp" } }), state);
+      expect(res!.status).toBe(400);
     });
 
     test("returns 400 when prompt is empty", async () => {

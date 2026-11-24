@@ -11,9 +11,10 @@
  */
 
 import type { SessionMoveTargetView } from "@backend/routes/sessions.js";
-import type { SessionListView as SessionListItem } from "@backend/models/sessions.js";
+import type { ProjectLocationsView, SessionListView as SessionListItem } from "@backend/models/sessions.js";
 import type { TaskWithDiffStats as TaskListItem } from "@backend/models/tasks.js";
 import { ReinsHttpError } from "@reins/client";
+import type { TaskChanges, TaskCreation } from "@reins/sdk";
 import { api } from "../api.js";
 import type { ActivityState, CachedSession, SessionCache, SessionPatch } from "./session-cache.js";
 
@@ -125,6 +126,15 @@ export async function updateSessionMetadata(
 export async function loadMoveTargets(sessionId: string): Promise<SessionMoveTargetView[] | { error: string }> {
   try {
     return await api.sessions.moveTargets(sessionId);
+  } catch (error) {
+    return { error: error instanceof ReinsHttpError ? error.message : "Network error" };
+  }
+}
+
+/** Where a new session or task of the project can work: every node, with the paths the project used there. */
+export async function loadProjectLocations(projectId: number): Promise<ProjectLocationsView["nodes"] | { error: string }> {
+  try {
+    return (await api.projects.locations(projectId)).nodes;
   } catch (error) {
     return { error: error instanceof ReinsHttpError ? error.message : "Network error" };
   }
@@ -330,7 +340,7 @@ export class ProjectStore {
   /** Update a task's title and/or description. */
   async updateTask(
     taskId: number,
-    updates: { title?: string; description?: string | null },
+    updates: TaskChanges,
   ): Promise<{ ok: true } | { error: string }> {
     try {
       await api.tasks.update(this.projectId, taskId, updates);
@@ -350,10 +360,11 @@ export class ProjectStore {
     }
   }
 
-  /** Generate a task from a freeform prompt; with `branch`, it gets a branch of its own. */
-  async generateTask(prompt: string, { branch = false }: { branch?: boolean } = {}): Promise<{ ok: true } | { error: string }> {
+  /** Generate a task from a freeform prompt; with `branch`, it gets a branch of its own; with `source`, its
+   * sessions start there. */
+  async generateTask(prompt: string, { branch = false, source }: TaskCreation = {}): Promise<{ ok: true } | { error: string }> {
     try {
-      await api.tasks.generate(this.projectId, { prompt, ...(branch ? { branch } : {}) });
+      await api.tasks.generate(this.projectId, { prompt, ...(branch ? { branch } : {}), ...(source ? { source: { nodeId: source.nodeId, path: source.path } } : {}) });
       return { ok: true };
     } catch (error) {
       return { error: error instanceof ReinsHttpError ? error.message : "Network error" };

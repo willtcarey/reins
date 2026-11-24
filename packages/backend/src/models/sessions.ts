@@ -51,7 +51,7 @@ import { CheckoutNotFoundError, ensureSource } from "./sources.js";
 import { assertPlace, createSession, inheritedSource, SessionCreationRefused, resolveKindModel, type SessionRequest } from "../sessions/create-session.js";
 import { sessionActivity } from "./session-activity.js";
 import { latestSettlement, sessionRuns, type SessionWaitResult } from "../sessions/session-runs.js";
-import { requestSessionMove, sessionMoveTargets, type SessionMoveTarget } from "../sessions/session-ownership.js";
+import { requestSessionMove, scheduleSessionMove, sessionMoveTargets, type SessionMoveTarget } from "../sessions/session-ownership.js";
 import { closeSessionRuntime, liveSessionRuntime, withSessionRuntime } from "../session-runtime/live.js";
 import { Notifications } from "../notifications/notifications.js";
 
@@ -651,6 +651,33 @@ export class Sessions {
     if (!row) throw new SessionNotFoundError();
     this.broadcast({ type: "session_updated", sessionId, projectId: row.project_id });
     return toPlacementView(row, this.nodes);
+  }
+
+  /** The source the session moves to when its run ends (`moveWhenIdle`), if a move waits. */
+  pendingMove(sessionId: string): number | undefined {
+    return this.state.process.sessions.pendingMoves.get(sessionId);
+  }
+
+  /**
+   * Moves the session as a script or extension asks (`reins.sessions.move`): to `path` on node `to.nodeId`
+   * (`ensureSource`), at once when it is idle (as `move`), else when its run ends (`scheduleSessionMove`), so
+   * a session can move itself from its own run. Throws `SessionNotFoundError`, `NodeNotFoundError` for a
+   * removed node, and what `ensureSource` throws.
+   */
+  async moveWhenIdle(sessionId: string, to: { nodeId: string; path: string }): Promise<{ source: { nodeId: string; path: string }; whenRunEnds: boolean }> {
+    if (!getSession(sessionId)) throw new SessionNotFoundError();
+    if (getNode(to.nodeId)?.removedAt) throw new NodeNotFoundError(to.nodeId);
+    const nodes = new Nodes(this.state, this.broadcast);
+    const source = await ensureSource(to.nodeId, to.path, nodes);
+    const sources = nodes.watchSources();
+    const scheduled = scheduleSessionMove(sessionId, source.id, this.state.process.sessions);
+    if (!scheduled) throw new SessionNotFoundError();
+    sources.publishChanged();
+    if (scheduled.moved) await closeSessionRuntime(this.state.process, sessionId);
+    const row = getSession(sessionId);
+    if (!row) throw new SessionNotFoundError();
+    this.broadcast({ type: "session_updated", sessionId, projectId: row.project_id });
+    return { source: { nodeId: source.record.node_id, path: source.path }, whenRunEnds: scheduled.whenRunEnds };
   }
 
   /**

@@ -36,7 +36,16 @@ const createTaskParameters = Type.Object({
   title: Type.String({ description: "Concise task title (imperative mood, e.g. \"Add dark mode support\")" }),
   description: Type.String({ description: "Brief description with actionable detail (1-3 sentences)" }),
   branch_name: Type.Optional(
-    Type.String({ description: "Give the task a branch of its own, in task/<slug> format: its sessions' checkout is put on it before each run (made if missing). Omit it for a task whose sessions work on whatever is checked out." }),
+    Type.String({ description: "Give the task a branch of its own, in task/<slug> format: its sessions' checkout is put on it before each run (made if missing). For a source that is a worktree made on its own branch, give that branch. Omit it for a task whose sessions work on whatever is checked out." }),
+  ),
+  source: Type.Optional(
+    Type.Object({
+      path: Type.String({ description: "An absolute path (no ~)." }),
+      node_id: Type.Optional(Type.String({ description: "The node it is on; left out, this session's node." })),
+    }, {
+      description: "A git worktree or other checkout of this project for the task to work in; its sessions start there " +
+        "(their Changes, files and tools use it). Omit it to work in the project's checkout.",
+    }),
   ),
   prompt: Type.Optional(
     Type.String({
@@ -79,6 +88,9 @@ function createTaskTool(calls: ReinsToolCalls): AgentHarnessTool<HostToolContext
         const { task, sessionStarting } = await calls.createTask({
           title: params.title, description: params.description,
           ...(params.branch_name !== undefined ? { branchName: params.branch_name } : {}),
+          ...(params.source === undefined ? {} : {
+            source: { path: params.source.path, ...(params.source.node_id === undefined ? {} : { nodeId: params.source.node_id }) },
+          }),
           ...(params.prompt !== undefined ? { prompt: params.prompt } : {}),
         }, context.abortSignal);
         const result: Record<string, unknown> & { _note?: string } = { ...task };

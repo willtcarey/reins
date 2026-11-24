@@ -404,6 +404,17 @@ export interface Projects {
   update(projectId: number, changes: ProjectChanges): Promise<void>;
   /** Removes the project from Reins with its tasks and sessions (never files on disk). */
   remove(projectId: number): Promise<void>;
+  /** Where its sessions and tasks can work: every node, with the paths the project used there (its default source,
+   * its sessions' and tasks' sources). */
+  locations(projectId: number): Promise<readonly ProjectLocation[]>;
+}
+
+/** A node a project's sessions and tasks can work on, with the paths the project used there. */
+export interface ProjectLocation {
+  readonly nodeId: string;
+  readonly name: string;
+  readonly connected: boolean;
+  readonly paths: readonly string[];
 }
 
 export interface Task {
@@ -414,6 +425,8 @@ export interface Task {
   /** Its own branch, given at its creation, which its sessions work on; null when it has none: its sessions work
    * on whatever their checkout has checked out. */
   readonly branchName: string | null;
+  /** Where its sessions start when nothing else places them (a worktree, say); null: its project's default source. */
+  readonly source: { readonly nodeId: string; readonly path: string } | null;
   readonly closed: boolean;
   readonly updatedAt: string;
   readonly sessionCount: number;
@@ -421,6 +434,19 @@ export interface Task {
    * checkout's since its first run started); null when not known. */
   readonly diffStats: { readonly additions: number; readonly removals: number } | null;
   readonly activity: Activity;
+}
+
+/** What `Tasks.update` changes; what it leaves out is kept. */
+export interface TaskChanges {
+  readonly title?: string;
+  readonly description?: string | null;
+  readonly source?: { readonly nodeId: string; readonly path: string } | null;
+}
+
+/** How `Tasks.create` makes a task, besides what the user wants done. */
+export interface TaskCreation {
+  readonly branch?: boolean;
+  readonly source?: { readonly nodeId: string; readonly path: string };
 }
 
 /** A project's tasks, loaded the first time they are asked for. */
@@ -436,9 +462,12 @@ export interface Tasks {
    */
   onDidChange(listener: (change: TasksChange) => void): Disposer;
   /** Creates a task from what the user wants done: Reins writes its title and description, and, with `branch`, names
-   * a branch of its own, which its sessions then work on. */
-  create(projectId: number, request: string, options?: { readonly branch?: boolean }): Promise<void>;
-  update(projectId: number, taskId: number, changes: { readonly title?: string; readonly description?: string | null }): Promise<void>;
+   * a branch of its own, which its sessions then work on. With `source` (a directory not used yet is checked on its
+   * node), its sessions start there instead of the project's default source. */
+  create(projectId: number, request: string, options?: TaskCreation): Promise<void>;
+  /** Changes its title, description, or where its next sessions start (`source`; null: the project's default
+   * checkout). Its sessions already made stay where they are. */
+  update(projectId: number, taskId: number, changes: TaskChanges): Promise<void>;
   /** Deletes the task, with its sessions. */
   remove(projectId: number, taskId: number): Promise<void>;
 }
