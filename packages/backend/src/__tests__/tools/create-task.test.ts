@@ -9,6 +9,11 @@ import { createAppState, useLoopbackState } from "../helpers/app-state.js";
 import type { ServerMessage } from "../../models/broadcast.js";
 import type { TextContent, ImageContent } from "@earendil-works/pi-ai";
 import { executeTool, reinsTool } from "../helpers/execute-tool.js";
+import { mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { findSource } from "../../node-store.js";
+import { SEEDED_NODE_ID } from "../helpers/loopback-node.js";
 
 /** Extract text from a TextContent | ImageContent, throwing if not text. */
 function textOf(item: TextContent | ImageContent): string {
@@ -93,6 +98,23 @@ describe("create_task tool", () => {
 
       const taskData = JSON.parse(textOf(result.content[0]));
       expect(taskData.branch_name).toBe("task/my-custom-branch");
+    });
+
+    test("gives the task a source: a path on the caller's node, or a node and a path", async () => {
+      const tool = reinsTool("create_task", { projectId, state: loopback.state });
+      const worktree = mkdtempSync(join(tmpdir(), "reins-tool-source-"));
+      try {
+        const create = async (source: { path: string; node_id?: string }) => JSON.parse(textOf((await executeTool(tool, "call-source", { title: "Elsewhere", description: "In a worktree", source })).content[0]));
+
+        const onCallersNode = await create({ path: worktree });
+        const known = findSource(SEEDED_NODE_ID, worktree)!;
+        expect(onCallersNode.source_id).toBe(known.id);
+        expect((await create({ node_id: SEEDED_NODE_ID, path: worktree })).source_id).toBe(known.id);
+        const relative = await executeTool(tool, "call-relative", { title: "Relative", description: "", source: { path: "worktree" } });
+        expect(textOf(relative.content[0])).toBe("Error: A source's path must be absolute: worktree");
+      } finally {
+        rmSync(worktree, { recursive: true, force: true });
+      }
     });
 
     test("includes _note when prompt provided but session orchestration is unavailable", async () => {

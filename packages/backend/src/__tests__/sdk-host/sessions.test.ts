@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync, unlinkSync } from "node:fs";
+import { mkdirSync, writeFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Value } from "@sinclair/typebox/value";
 import { Type } from "@sinclair/typebox";
@@ -22,6 +22,8 @@ import { sessionActivity } from "../../models/session-activity.js";
 import { persistCanonicalMessages } from "../helpers/canonical-messages.js";
 import { executeTool, reinsTool } from "../helpers/execute-tool.js";
 import { scriptContext } from "../helpers/script-context.js";
+import { openSessionRuntime } from "../../session-runtime/live.js";
+import { SEEDED_NODE_ID } from "../helpers/loopback-node.js";
 
 const text = (value: string) => [{ type: "text" as const, text: value }];
 
@@ -87,6 +89,12 @@ describe("reins.sessions orchestration", () => {
     const placed = Value.Parse(SessionHandleSchema, await reins.sessions.start("Over there", { parentSessionId: null, source: { nodeId: "internal", path: "/tmp/elsewhere" } }));
     expect(getSession(placed.sessionId)).toMatchObject({ project_id: null, source_id: elsewhere.id });
     await answerUntilIdle(placed.sessionId);
+    // A path alone is on the caller's node; a source's ID is not a place a script names.
+    const onCallersNode = Value.Parse(SessionHandleSchema, await reins.sessions.start("Over there too", { parentSessionId: null, source: { path: "/tmp/elsewhere" } }));
+    expect(getSession(onCallersNode.sessionId)).toMatchObject({ source_id: elsewhere.id });
+    expect(Value.Parse(SessionSchema, await reins.sessions.get(onCallersNode.sessionId)).source).toEqual({ nodeId: "internal", path: "/tmp/elsewhere" });
+    await answerUntilIdle(onCallersNode.sessionId);
+    await expect(Promise.resolve().then(() => reins.sessions.start("By ID", { parentSessionId: null, source: elsewhere.id }))).rejects.toThrow("options");
     await expect(reins.sessions.send("neighbour", "Hello")).resolves.toBeUndefined();
     await answerUntilIdle("neighbour");
     await expect(reins.sessions.send("far", "Hello")).resolves.toBeUndefined();
@@ -301,6 +309,54 @@ describe("reins.sessions orchestration", () => {
     expect(independentTurns()).toHaveLength(1);
     independentTurns()[0]!.finish();
     await deep.sessions.wait(independent.sessionId, 1000);
+  });
+
+  test("moves an idle session at once, to a path on the caller's node", async () => {
+    const { reins, project } = setup();
+    mkdirSync(join(repo.dir, "elsewhere"));
+    createSession("idle", project.id, { agentRuntimeType: "pi", modelProvider: provider(), modelId: "fake" });
+
+    const moved = await reins.sessions.move("idle", { path: join(repo.dir, "elsewhere") });
+
+    expect(moved).toEqual({ source: { nodeId: SEEDED_NODE_ID, path: join(repo.dir, "elsewhere") }, whenRunEnds: false });
+    expect(Value.Parse(SessionSchema, await reins.sessions.get("idle"))).toMatchObject({ source: { nodeId: SEEDED_NODE_ID, path: join(repo.dir, "elsewhere") }, movingTo: null });
+    await expect(reins.sessions.move("idle", { path: "/nonexistent/reins-move" })).rejects.toThrow("Directory does not exist: /nonexistent/reins-move");
+  });
+
+  test("a running session moves itself when its run ends: the run finishes where it is, and its next run works there", async () => {
+    const { state, project, contextFor } = setup();
+    const worktree = join(repo.dir, "worktree");
+    mkdirSync(worktree);
+    createSession("mover", project.id, { agentRuntimeType: "pi", modelProvider: provider(), modelId: "fake" });
+    const runtime = await openSessionRuntime(state.process, "mover");
+    await runtime.prompt(text("Move to the worktree"), { reinsId: crypto.randomUUID() });
+    const turn = await model.nextTurn("mover");
+    const reins = buildApiObject(contextFor("mover"));
+
+    const moving = await reins.sessions.move("current", { path: worktree });
+
+    expect(moving).toEqual({ source: { nodeId: SEEDED_NODE_ID, path: worktree }, whenRunEnds: true });
+    expect(Value.Parse(SessionSchema, await reins.sessions.get("mover"))).toMatchObject({ source: { nodeId: SEEDED_NODE_ID, path: repo.dir }, movingTo: { nodeId: SEEDED_NODE_ID, path: worktree } });
+    turn.finish({ reply: "Moving" });
+    await answerUntilIdle("mover");
+    expect(Value.Parse(SessionSchema, await reins.sessions.get("mover"))).toMatchObject({ source: { nodeId: SEEDED_NODE_ID, path: worktree }, movingTo: null });
+
+    await new Sessions(state, () => {}).submit("mover", { op: "prompt", content: text("Now here"), clientId: crypto.randomUUID() });
+    (await model.nextTurn("mover")).finish({ reply: "Here" });
+    await answerUntilIdle("mover");
+    expect(JSON.parse(state.process.sessions.live.get("mover")!.binding)).toMatchObject({ cwd: worktree });
+  });
+
+  test("a session started in another task with no source named works in that task's source, not the caller's checkout", async () => {
+    const { reins, project } = setup();
+    mkdirSync(join(repo.dir, "worktree"));
+    const worktree = upsertSource(SEEDED_NODE_ID, join(repo.dir, "worktree"));
+    const task = createTask(project.id, "In a worktree", null, null, worktree.id);
+
+    const started = Value.Decode(SessionHandleSchema, await reins.sessions.start("Work there", { parentSessionId: null, taskId: task.id }));
+
+    expect(getSession(started.sessionId)).toMatchObject({ task_id: task.id, source_id: worktree.id });
+    await answerUntilIdle(started.sessionId);
   });
 
   test("starts sessions in another task or scratch, independent unless asked, and waits on any of them", async () => {

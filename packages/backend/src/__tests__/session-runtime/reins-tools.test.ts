@@ -26,8 +26,17 @@ const MODEL_VISIBLE_SURFACE: unknown = [
           "type": "string"
         },
         "branch_name": {
-          "description": "Give the task a branch of its own, in task/<slug> format: its sessions' checkout is put on it before each run (made if missing). Omit it for a task whose sessions work on whatever is checked out.",
+          "description": "Give the task a branch of its own, in task/<slug> format: its sessions' checkout is put on it before each run (made if missing). For a source that is a worktree made on its own branch, give that branch. Omit it for a task whose sessions work on whatever is checked out.",
           "type": "string"
+        },
+        "source": {
+          "type": "object",
+          "required": ["path"],
+          "properties": {
+            "path": { "description": "An absolute path (no ~).", "type": "string" },
+            "node_id": { "description": "The node it is on; left out, this session's node.", "type": "string" }
+          },
+          "description": "A git worktree or other checkout of this project for the task to work in; its sessions start there (their Changes, files and tools use it). Omit it to work in the project's checkout."
         },
         "prompt": {
           "description": "Optional initial prompt to kick off a session on the new task. The session starts in the background (fire-and-forget) — the tool returns immediately. Use this to start work on the task right away.",

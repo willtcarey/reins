@@ -225,6 +225,8 @@ export interface SaveTaskDetail {
   taskId: number;
   title: string;
   description: string | null;
+  /** Where its next sessions start, when changed; null: the project's default checkout. */
+  source?: { nodeId: string; path: string } | null;
 }
 
 export function saveTaskEvent(detail: SaveTaskDetail) {

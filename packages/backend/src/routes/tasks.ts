@@ -17,6 +17,7 @@ import {
   TaskHasActiveSessionsError,
 } from "../models/tasks.js";
 import { parseBody, parseCollectionPage, parseIntParam } from "./validate.js";
+import { SessionLocationSchema } from "../sessions/create-session.js";
 
 export type TaskDetail = TaskRow & { sessions: SessionListView[] };
 export interface TaskHistoryPage { items: TaskWithDiffStats[]; hasMore: boolean }
@@ -25,12 +26,16 @@ const GenerateTaskBody = Type.Object({
   prompt: Type.String({ minLength: 1, pattern: "\\S" }),
   /** Give the task a branch of its own (the generated name). */
   branch: Type.Optional(Type.Boolean()),
+  /** Where its sessions start: a node and a path (a directory not used yet is checked on its node). */
+  source: Type.Optional(SessionLocationSchema),
 });
 
 const UpdateTaskBody = Type.Object({
   title: Type.Optional(Type.String()),
   description: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   base_commit: Type.Optional(Type.String()),
+  /** Where its next sessions start (a directory not used yet is checked on its node); null: the project's default. */
+  source: Type.Optional(Type.Union([SessionLocationSchema, Type.Null()])),
 });
 
 export type GeneratedTaskInput = Static<typeof GenerateTaskBody>;
@@ -61,6 +66,9 @@ export function registerTaskRoutes(router: RouterGroup<ProjectRouteContext>) {
   // Generate a task from freeform input, then create it
   router.post("/tasks/generate", async (ctx) => {
     const body = await parseBody(GenerateTaskBody, ctx.req);
+    // Checked before the model writes the task, so a refused source costs no generation; once known, `create`
+    // finds it without its node.
+    if (body.source) await ctx.project.tasks().ensureTaskSource(body.source);
 
     const generated = await generateTask(ctx.state, { projectId: ctx.project.projectId, sourceId: ctx.project.defaultSource.id }, body.prompt.trim());
 
@@ -69,6 +77,7 @@ export function registerTaskRoutes(router: RouterGroup<ProjectRouteContext>) {
         title: generated.title,
         description: generated.description,
         ...(body.branch ? { branch_name: generated.branch_name } : {}),
+        ...(body.source ? { source: body.source } : {}),
       });
       return Response.json(task, { status: 201 });
     } catch (err: unknown) {
@@ -96,7 +105,7 @@ export function registerTaskRoutes(router: RouterGroup<ProjectRouteContext>) {
   router.patch("/tasks/:taskId", async (ctx) => {
     const taskId = parseIntParam(ctx.params, "taskId");
     const body = await parseBody(UpdateTaskBody, ctx.req);
-    const updated = ctx.project.tasks().update(taskId, body);
+    const updated = await ctx.project.tasks().update(taskId, body);
     if (!updated) notFound("Task not found");
     return Response.json(updated);
   });

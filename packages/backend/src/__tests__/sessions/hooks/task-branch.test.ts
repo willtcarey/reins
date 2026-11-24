@@ -5,7 +5,7 @@ import { createAppState, type TestAppState } from "../../helpers/app-state.js";
 import { loopbackLink, stopLoopbackNode } from "../../helpers/loopback-node.js";
 import { useFakeModel } from "../../helpers/fake-model.js";
 import { until } from "../../helpers/session-host.js";
-import { createProject } from "../../project-fixture.js";
+import { createProject, createSourceAt } from "../../project-fixture.js";
 import { createTask, getTask, setTaskStatus, updateTask } from "../../../task-store.js";
 import { latestSettlement } from "../../../sessions/session-runs.js";
 import { createSession } from "../../../sessions/create-session.js";
@@ -123,6 +123,25 @@ describe("a task's own branch, before each run of its sessions", () => {
 
     for (const sessionId of sessions) expect(latestSettlement(sessionId)).toMatchObject({ status: "completed" });
     expect(await head()).toBe("task/together");
+  });
+
+  test("a task working in a worktree made on its branch runs there: nothing is checked out, in the worktree or the project's checkout", async () => {
+    const worktree = `${repo.dir}-worktree`;
+    await git(repo.dir, ["worktree", "add", worktree, "-b", "task/in-worktree"]);
+    try {
+      const project = createProject("Worktree", repo.dir);
+      const task = createTask(project.id, "In a worktree", null, "task/in-worktree", createSourceAt(worktree).id);
+      const base = await git(repo.dir, ["rev-parse", "main"]);
+
+      const sessionId = await run(project.id, task.id);
+
+      expect(latestSettlement(sessionId)).toMatchObject({ status: "completed" });
+      expect(await git(worktree, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("task/in-worktree");
+      expect(await head()).toBe("main");
+      expect(getTask(task.id)).toMatchObject({ base_commit: base, start_branch: "task/in-worktree" });
+    } finally {
+      await git(repo.dir, ["worktree", "remove", "--force", worktree]);
+    }
   });
 
   test("a git failure fails the run, without asking the model", async () => {

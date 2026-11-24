@@ -49,4 +49,4 @@ The coming automation extension also needs sessions that belong to no project: d
 - What a project "has on node X" is derived (the sources its sessions used there), for suggestions only.
 - Sources nobody uses stay as rows (tiny; not listed). Deleting a project deletes its sessions and keeps the sources.
 - A runtime alive across the reload that applies the migration runs old code that checks `sources.project_id`: apply it with no session running and restart the server.
-- Open: task lists' diff stats read the default source (each task's latest session's would be better); relocating a checkout on disk now means moving each session; the browser has no UI to create a session of no project (the sidebar's *Other sessions* only lists them).
+- Open: task lists' diff stats read the default source (each task's latest session's would be better; a task with a source of its own, migration `069`, is measured in it); relocating a checkout on disk now means moving each session; the browser has no UI to create a session of no project (the sidebar's *Other sessions* only lists them).

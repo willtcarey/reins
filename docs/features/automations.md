@@ -60,7 +60,7 @@ await reins.automations.create({
 ```
 
 - At its first delivery the automation starts its **hidden session**. Later deliveries go to the **same** session. The browser does not show hidden sessions.
-- By default the session works in the directory of the session that asked, with no project. The agent can give another location (`source`) and a model (`model`).
+- By default the session works in the directory of the session that asked, with no project. The agent can give another location (`source`: `{ nodeId?, path }`, on its own node when `nodeId` is left out) and a model (`model`).
 - **Each run's output is its final reply.** The agent reads them with `reins.automations.runs(id)`: when each run started and ended, its outcome (`completed`, `failed`, `skipped`, `lost` when Reins restarted during the run), and its output or error. An automation also shows how many of its latest runs failed in a row (`consecutiveFailures`).
 - **Compaction.** The model compacts the session by itself near its context limit. The automation can set a lower limit (`compactAboveTokens`): after a run that ends above it, Reins compacts the session, and the summary keeps what later runs need.
 - **A broken session.** If the session goes wrong, ask the agent to replace it (`reins.automations.replaceSession(id)`): the next delivery starts a new hidden session. If the hidden session is deleted, the next delivery also starts a new one.

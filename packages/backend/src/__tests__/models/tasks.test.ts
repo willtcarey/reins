@@ -1,14 +1,20 @@
-import { describe, test, expect, beforeEach, mock, spyOn } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
+import { mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { findSource } from "../../node-store.js";
+import { Sessions } from "../../models/sessions.js";
+import { SEEDED_NODE_ID } from "../helpers/loopback-node.js";
 import { useTestDb } from "../helpers/test-db.js";
 import { useTestRepo } from "../helpers/test-repo.js";
 import { localGit } from "../helpers/local-git.js";
 import { stubRuntime, useLoopbackState } from "../helpers/app-state.js";
-import { createProject } from "../project-fixture.js";
+import { createProject, createSourceAt } from "../project-fixture.js";
 import { createTask, getTask } from "../../task-store.js";
 import { createSession, getSession, updateActivityState } from "../session-fixture.js";
 import { ProjectModel } from "../../models/projects.js";
 import { Nodes } from "../../models/nodes.js";
-import type { CreateTaskParams } from "../../models/tasks.js";
+import { TaskSourceRefused, type CreateTaskParams } from "../../models/tasks.js";
 import { openSessionRuntime } from "../../session-runtime/live.js";
 import type { Broadcast, ServerMessage } from "../../models/broadcast.js";
 
@@ -76,6 +82,73 @@ describe("ProjectTasks", () => {
 
     expect(derived.branch_name).toStartWith("task/my-feature-");
     expect(given.branch_name).toBe("task/my-feature");
+  });
+
+  describe("a task's source", () => {
+    const worktrees: string[] = [];
+    afterEach(() => { for (const dir of worktrees.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+    const directory = () => {
+      const dir = mkdtempSync(join(tmpdir(), "reins-task-source-"));
+      worktrees.push(dir);
+      return dir;
+    };
+
+    test("has none unless one is given", async () => {
+      expect((await model.tasks().create({ title: "Here", description: "" })).source_id).toBeNull();
+    });
+
+    test("is given as a node and a path: a known location is that source", async () => {
+      const known = createSourceAt(directory());
+
+      const task = await model.tasks().create({ title: "Known", description: "", source: { nodeId: SEEDED_NODE_ID, path: `${known.path}/` } });
+
+      expect(task.source_id).toBe(known.id);
+    });
+
+    test("a path not known yet is checked on its node and becomes one of the project's locations", async () => {
+      const path = directory();
+
+      const task = await model.tasks().create({ title: "New", description: "", source: { nodeId: SEEDED_NODE_ID, path } });
+
+      expect(task.source_id).toBe(findSource(SEEDED_NODE_ID, path)!.id);
+      expect(new Sessions(loopback.state, broadcast).locations(projectId).nodes.find(node => node.nodeId === SEEDED_NODE_ID)?.paths).toEqual([repo.dir, path]);
+    });
+
+    test("may be any directory, another project's checkout too", async () => {
+      const otherPath = directory();
+      createProject("Other", otherPath);
+
+      const task = await model.tasks().create({ title: "Elsewhere", description: "", source: { nodeId: SEEDED_NODE_ID, path: otherPath } });
+
+      expect(task.source_id).toBe(findSource(SEEDED_NODE_ID, otherPath)!.id);
+    });
+
+    test("is refused when it is not a directory or is on no known node; nothing is created", async () => {
+      const create = (source: CreateTaskParams["source"]) => model.tasks().create({ title: "Refused", description: "", source });
+
+      await expect(create({ nodeId: SEEDED_NODE_ID, path: "/nonexistent/reins-task-source" })).rejects.toThrow(TaskSourceRefused);
+      await expect(create({ nodeId: "no-such-node", path: "/tmp" })).rejects.toThrow(TaskSourceRefused);
+      expect(model.tasks().list()).toEqual([]);
+    });
+  });
+
+  describe("changing a task's source", () => {
+    test("names another directory, which is checked like a new one, or none; its sessions stay where they are", async () => {
+      const worktree = mkdtempSync(join(tmpdir(), "reins-task-update-"));
+      try {
+        const task = await model.tasks().create({ title: "Moves", description: "" });
+        const session = createSession("in-task", projectId, { agentRuntimeType: "pi", taskId: task.id });
+
+        const moved = await model.tasks().update(task.id, { source: { nodeId: SEEDED_NODE_ID, path: worktree } });
+        expect(moved?.source_id).toBe(findSource(SEEDED_NODE_ID, worktree)!.id);
+        expect(getSession("in-task")?.source_id).toBe(session.source_id);
+        await expect(model.tasks().update(task.id, { source: { nodeId: SEEDED_NODE_ID, path: "/nonexistent/reins-task-update" } })).rejects.toThrow(TaskSourceRefused);
+        expect((await model.tasks().update(task.id, { source: null }))?.source_id).toBeNull();
+        expect(broadcastSpy).toHaveBeenCalledWith({ type: "task_updated", projectId });
+      } finally {
+        rmSync(worktree, { recursive: true, force: true });
+      }
+    });
   });
 
   test("calls broadcast with task_updated", async () => {

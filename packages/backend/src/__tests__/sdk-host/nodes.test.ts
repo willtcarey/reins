@@ -37,8 +37,8 @@ describe("nodes.list and nodes.get", () => {
         localView,
         { id: "old", name: "Old", hostname: null, connected: false, revoked: true, current: false, sourceCount: 0 },
       ]);
-      expect(await reins.nodes.get()).toEqual({ ...boxView, sources: [{ sourceId: boxSource, path: "/srv/work", projects: [{ id: project.id, name: "Listed" }] }] });
-      const localDetail = { ...localView, sources: [{ sourceId: defaultSource(project.id)!.id, path: "/tmp/list-local", projects: [{ id: project.id, name: "Listed" }] }] };
+      expect(await reins.nodes.get()).toEqual({ ...boxView, sources: [{ path: "/srv/work", projects: [{ id: project.id, name: "Listed" }] }] });
+      const localDetail = { ...localView, sources: [{ path: "/tmp/list-local", projects: [{ id: project.id, name: "Listed" }] }] };
       expect(await reins.nodes.get(SEEDED_NODE_ID)).toEqual(localDetail);
       expect(await reins.nodes.get("INTERNAL")).toEqual(localDetail);
       expect(await reins.nodes.get("current")).toEqual(await reins.nodes.get());

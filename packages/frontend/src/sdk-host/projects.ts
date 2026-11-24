@@ -2,7 +2,7 @@
 
 import type { ProjectView } from "@backend/routes/projects.js";
 import type { TaskWithDiffStats } from "@backend/models/tasks.js";
-import type { NodeSummary, Nodes, Project, ProjectChanges, ProjectCreation, Projects, ProjectsChange, Task, Tasks, TasksChange } from "@reins/sdk";
+import type { NodeSummary, Nodes, Project, ProjectChanges, ProjectCreation, ProjectLocation, Projects, ProjectsChange, Task, TaskChanges, TaskCreation, Tasks, TasksChange } from "@reins/sdk";
 import { ChangeFeed, Snapshot } from "./change-feed.js";
 import type { ProjectsStore } from "../models/stores/projects-store.js";
 import type { ProjectStore } from "../models/stores/project-store.js";
@@ -77,6 +77,12 @@ export class SdkProjects implements Projects {
     }));
   }
 
+  async locations(projectId: number): Promise<readonly ProjectLocation[]> {
+    const locations = await this.store.loadProjectLocations(projectId);
+    if ("error" in locations) throw new Error(locations.error);
+    return locations;
+  }
+
   async remove(projectId: number): Promise<void> {
     unwrap(await this.store.deleteProject(projectId));
   }
@@ -118,12 +124,12 @@ export class SdkTasks implements Tasks {
     return this.watched.listen((projectIds) => listener({ projectIds }));
   }
 
-  async create(projectId: number, request: string, options: { branch?: boolean } = {}): Promise<void> {
+  async create(projectId: number, request: string, options: TaskCreation = {}): Promise<void> {
     this.store.getStore(projectId);
     unwrap(await this.store.generateTask(projectId, request, options));
   }
 
-  async update(projectId: number, taskId: number, changes: { title?: string; description?: string | null }): Promise<void> {
+  async update(projectId: number, taskId: number, changes: TaskChanges): Promise<void> {
     this.store.getStore(projectId);
     unwrap(await this.store.updateTask(projectId, taskId, changes));
   }
@@ -141,6 +147,7 @@ export class SdkTasks implements Tasks {
       title: task.title,
       description: task.description,
       branchName: task.branch_name,
+      source: task.source_node_id !== null && task.source_path !== null ? { nodeId: task.source_node_id, path: task.source_path } : null,
       closed: task.status === "closed",
       updatedAt: task.updated_at,
       sessionCount: task.session_count,

@@ -143,7 +143,7 @@ describe("reins.sessions", () => {
     expect(await refusal({ prompt: "Hello" })).toBe("A session of no project needs a source");
     expect(await refusal({ projectId: 999, prompt: "Hello" })).toBe("Project not found: 999");
     expect(await refusal({ projectId: project.id, taskId: task.id, prompt: "Hello" })).toBe(`Task ${task.id} is not a task of project ${project.id}`);
-    expect(await refusal({ source: 999, prompt: "Hello" })).toBe("Source not found: 999");
+    expect(await refusal({ source: { path: dir }, prompt: "Hello" })).toBe("A source's nodeId is required: an extension has no node of its own");
     expect(await refusal({ projectId: project.id, prompt: "Hello", title: " " })).toBe("A session's title must not be blank");
     expect(await refusal({ source: { nodeId: "nowhere", path: dir }, prompt: "Hello" })).toBe("Node not found: nowhere");
     expect(await refusal({ source: { nodeId: "internal", path: join(dir, "missing") }, prompt: "Hello" })).toBe(`Directory does not exist: ${join(dir, "missing")}`);
@@ -153,7 +153,7 @@ describe("reins.sessions", () => {
     // A known location on a removed node: the session is made and its prompt refused; it stays, to be moved.
     getDb().exec("INSERT INTO nodes (id, name, removed_at) VALUES ('gone', 'Gone', '2026-10-11T09:00:00.000Z')");
     const stranded = upsertSource("gone", "/gone/notes");
-    expect(await refusal({ source: stranded.id, prompt: "Hello", model: model.model })).toBe("This session's node was removed; move it to another node to continue");
+    expect(await refusal({ source: { nodeId: "gone", path: stranded.path }, prompt: "Hello", model: model.model })).toBe("This session's node was removed; move it to another node to continue");
     expect(sessionCount()).toBe(1);
   });
 
@@ -301,7 +301,7 @@ describe("reins.sessions", () => {
     const task = createTask(project.id, "Ship it", null, "task/ship-it");
     getDb().query("UPDATE tasks SET closed_at = '2026-01-03T00:00:00.000Z' WHERE id = ?").run(task.id);
 
-    expect(await automation.projects.get(project.id)).toMatchObject({ id: project.id, name: "Project", defaultSourceId: project.default_source_id });
+    expect(await automation.projects.get(project.id)).toMatchObject({ id: project.id, name: "Project", defaultSource: { nodeId: "internal", path: dir } });
     expect(await automation.tasks.get(task.id)).toMatchObject({ id: task.id, projectId: project.id, title: "Ship it", closedAt: "2026-01-03T00:00:00.000Z" });
     await expect(automation.projects.get(999)).rejects.toThrow("Project not found: 999");
     await expect(automation.tasks.get(999)).rejects.toThrow("Task not found: 999");

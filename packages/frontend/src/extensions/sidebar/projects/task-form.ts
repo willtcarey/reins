@@ -2,14 +2,17 @@
  * Task Form Dialog
  *
  * Modal dialog for creating a new task within a project: what to do, from which Reins writes the task
- * (`reins.tasks.create`), and whether the task works on a branch of its own.
+ * (`reins.tasks.create`), whether the task works on a branch of its own, and where its sessions start (the
+ * project's default checkout unless another directory, a worktree say, is chosen).
  */
 
 import { LitElement, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import type { Tasks } from "@reins/sdk";
+import type { Projects, Tasks } from "@reins/sdk";
 import { dialogButton } from "../../../ui/dialog.js";
 import { showToast } from "../../../ui/toast.js";
+import type { TaskSourceValue } from "./task-source-choice.js";
+import "./task-source-choice.js";
 
 @customElement("task-form")
 export class TaskForm extends LitElement {
@@ -20,18 +23,25 @@ export class TaskForm extends LitElement {
   @property({ attribute: false })
   tasks: Tasks | null = null;
 
+  /** Where the project has worked, suggested when another directory is chosen. */
+  @property({ attribute: false })
+  projects: Pick<Projects, "list" | "locations"> | null = null;
+
   @state() private _projectId: number | null = null;
 
   @state() private isOpen = false;
   @state() private prompt = "";
   @state() private branch = false;
   @state() private creating = false;
+  /** Where its sessions start; null: the project's default checkout. */
+  @state() private source: TaskSourceValue = null;
 
   /** Open the dialog as a modal for a specific project. */
   open(projectId: number) {
     this._projectId = projectId;
     this.prompt = "";
     this.branch = false;
+    this.source = null;
     this.isOpen = true;
   }
 
@@ -44,7 +54,7 @@ export class TaskForm extends LitElement {
     if (this._projectId == null || !this.prompt.trim() || !this.tasks || this.creating) return;
     this.creating = true;
     try {
-      await this.tasks.create(this._projectId, this.prompt.trim(), { branch: this.branch });
+      await this.tasks.create(this._projectId, this.prompt.trim(), { branch: this.branch, ...(this.source ? { source: this.source } : {}) });
       this.prompt = "";
       this.close();
     } catch (error) {
@@ -78,6 +88,8 @@ export class TaskForm extends LitElement {
             Work on a branch of its own
           </label>
           <p class="mt-1 text-[10px] text-zinc-500">Its sessions check out the task's branch before each run, and make it if needed. Otherwise they work on whatever is checked out.</p>
+          ${this.projects ? html`<task-source-choice .projects=${this.projects} .projectId=${this._projectId} .value=${this.source}
+            .choose=${(value: TaskSourceValue) => { this.source = value; }}></task-source-choice>` : ""}
         `}
         .actions=${html`
           <span class="text-[10px] text-zinc-500 mr-auto">${this.creating ? "Generating task..." : "⌘↵ to create"}</span>

@@ -26,4 +26,4 @@ Backend extensions (docs/dev/server-sdk.md) got the server's main database throu
 - A backup is the whole data directory, not `reins.db` only.
 - `reins.db` is still `bun:sqlite`'s `Database` (the SDK's interface extends it): an extension must run in the Bun server process and use Bun's API, and one outside the process could not use it. A Reins-owned interface comes with the loader.
 - A migration that has shipped must not change. The host does not check that the recorded migrations still match the list.
-- Core code may not reach an extension's database. The `060` move is the only exception: it is history.
+- Core code may not reach an extension's database. The `060` move and `070` (the automations' stored source IDs made locations, which needs the main database's `sources`) are the only exceptions: they are history.

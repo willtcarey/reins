@@ -1,13 +1,15 @@
 /**
  * Task Detail Dialog
  *
- * Modal dialog for viewing and editing a task's title and description.
+ * Modal dialog for viewing and editing a task's title, description and where its next sessions start.
  * Opens from the task list's edit button.
  */
 
 import { LitElement, html, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
-import type { Task } from "@reins/sdk";
+import { customElement, property, state } from "lit/decorators.js";
+import type { Projects, Task } from "@reins/sdk";
+import type { TaskSourceValue } from "./task-source-choice.js";
+import "./task-source-choice.js";
 import { dialogButton } from "../../../ui/dialog.js";
 import { saveTaskEvent } from "../../../components/events.js";
 import { showToast } from "../../../ui/toast.js";
@@ -18,7 +20,11 @@ export class TaskDetail extends LitElement {
     return this;
   }
 
+  /** Where the project has worked, suggested when another directory is chosen. */
+  @property({ attribute: false }) projects: Pick<Projects, "list" | "locations"> | null = null;
+
   @state() private isOpen = false;
+  @state() private source: TaskSourceValue = null;
   @state() private task: Task | null = null;
   @state() private taskTitle = "";
   @state() private description = "";
@@ -30,6 +36,7 @@ export class TaskDetail extends LitElement {
     this.task = task;
     this.taskTitle = task.title;
     this.description = task.description ?? "";
+    this.source = task.source && { nodeId: task.source.nodeId, path: task.source.path };
     this.dirty = false;
     this.saving = false;
     this.isOpen = true;
@@ -44,7 +51,13 @@ export class TaskDetail extends LitElement {
     if (!this.task) return;
     this.dirty =
       this.taskTitle !== this.task.title ||
-      this.description !== (this.task.description ?? "");
+      this.description !== (this.task.description ?? "") ||
+      this.sourceChanged;
+  }
+
+  private get sourceChanged(): boolean {
+    const before = this.task?.source ?? null;
+    return before?.nodeId !== this.source?.nodeId || before?.path !== this.source?.path;
   }
 
   private handleSave = () => {
@@ -55,6 +68,7 @@ export class TaskDetail extends LitElement {
       taskId: this.task.id,
       title: this.taskTitle.trim(),
       description: this.description.trim() || null,
+      ...(this.sourceChanged ? { source: this.source } : {}),
     }));
   };
 
@@ -102,6 +116,8 @@ export class TaskDetail extends LitElement {
               Branch: <span class="font-mono text-zinc-400">${task.branchName}</span>
             </div>
           ` : nothing}
+          ${this.projects && task ? html`<task-source-choice .projects=${this.projects} .projectId=${task.projectId} .value=${this.source}
+            .choose=${(value: TaskSourceValue) => { this.source = value; this.handleInput(); }}></task-source-choice>` : nothing}
         `}
         .actions=${html`
           <span class="text-[10px] text-zinc-500 mr-auto">${this.saving ? "Saving..." : this.dirty ? "⌘↵ to save" : ""}</span>

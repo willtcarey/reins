@@ -4,6 +4,9 @@
  * so it outlives the app that built it. Concurrent opens of one session share one opening. Everything
  * here takes the `ServerProcess`, which a runtime may keep, never the app's state.
  */
+import { applyPendingMove } from "../sessions/session-ownership.js";
+import { readPendingPiOperation } from "../pi/run-state.js";
+import { getDb } from "../app-globals.js";
 import type { OpenSession, ServerProcess, SessionRuntime } from "../state.js";
 import { getSession } from "../session-store.js";
 import { SessionModel } from "../models/session.js";
@@ -16,14 +19,6 @@ import { buildSessionRuntime, currentAppNode, type ModelOverride } from "./build
  * app opening its parent's to report to it) is retired at once, and the current code reopens it once it
  * is idle. */
 export const APP_CODE = Symbol("app code");
-
-/** The session's runtime runs under another binding (the session was moved) and cannot be closed yet. */
-export class SessionRuntimeBusyError extends Error {
-  constructor(sessionId: string) {
-    super(`Session ${sessionId} is running under another binding`);
-    this.name = "SessionRuntimeBusyError";
-  }
-}
 
 export interface OpenOptions {
   /** A model the caller is about to set (a model change): it opens the runtime in place of the lane's,
@@ -38,15 +33,19 @@ export interface OpenOptions {
  * server's catalog). Each call reads the row and checks the session can run, live runtime or not: callers
  * leave those checks to it. One open under another binding (the session moved) or built by an earlier app
  * (`retired`; also one this code opens while another app's is current, `APP_CODE`) is closed and
- * reopened when idle; while it runs, the retired one is used as it is and the moved one refused
- * (`SessionRuntimeBusyError`). One a storage failure faulted is reopened whatever it does. Throws `SessionNotFoundError`, `SourceNotFoundError`, `SessionNodeRemovedError`,
+ * reopened when idle; while it runs, either is used as it is (a run finishes where it started). One a storage failure faulted is reopened whatever it does. Throws `SessionNotFoundError`, `SourceNotFoundError`, `SessionNodeRemovedError`,
  * `SessionKindMissingError` and what building throws (`ModelNotFoundError`, `UnknownToolsError`).
  */
 export async function openSessionRuntime(serverProcess: ServerProcess, sessionId: string, { model }: OpenOptions = {}): Promise<SessionRuntime> {
   // Synchronous up to `opening.set`, so concurrent opens find each other's.
   const { live, opening } = serverProcess.sessions;
-  const row = getSession(sessionId);
+  let row = getSession(sessionId);
   if (!row) throw new SessionNotFoundError(`Session not found: ${sessionId}`);
+  // A move whose run ended before it was asked for (`scheduleSessionMove` saw the end still being applied).
+  if (serverProcess.sessions.pendingMoves.has(sessionId) && !live.get(sessionId)?.runtime.isStreaming() && !opening.has(sessionId)
+    && readPendingPiOperation(getDb(), sessionId) === null && applyPendingMove(sessionId, serverProcess.sessions)) {
+    row = getSession(sessionId)!;
+  }
   const session = new SessionModel(row, { get: nodeId => currentAppNode(serverProcess, nodeId) });
   const source = session.source.record;
   session.assertRunnable(source);
@@ -61,8 +60,7 @@ export async function openSessionRuntime(serverProcess: ServerProcess, sessionId
   const opened = (async () => {
     const existing = live.get(sessionId);
     if (existing && !existing.faulted && existing.runtime.isStreaming()) {
-      if (existing.binding !== binding) throw new SessionRuntimeBusyError(sessionId);
-      // Retired while it runs: it keeps its code until it goes idle.
+      // Retired, or moved (a move its run asked for), while it runs: it keeps its code and place until it goes idle.
       existing.lastActivity = Date.now();
       return existing.runtime;
     }
