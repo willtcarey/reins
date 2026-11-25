@@ -71,7 +71,7 @@ return await reins.notifications.send({
 //   held: true while you are at the Mac with Reins behind (the other devices get it when you leave)
 ```
 
-`title` is required (at most 200 characters); `body` (at most 1000), `url` and `tag` are optional. A notification is about a page of Reins, its `url` (`/` by default); a session's page is its `url` (`/#/session/<id>`, from `reins.sessions.get` or `current()`). By default its tag is its url, so a page's later notification replaces its earlier one; one about `/` is new each time unless you give a tag. The rules for when Reins is in use, and for when you are at the Mac, apply here too.
+`title` is required (at most 200 characters); `body` (at most 1000), `url` and `tag` are optional. The title and body are sent as given. For text that is Markdown, such as an agent's reply or an ask, add `markdown: true`: they are then sent as plain text (no `**`, backticks or link URLs), as Reins sends a session's reply. It is not the default, so plain text with `*` or `_` in it is kept. A notification is about a page of Reins, its `url` (`/` by default); a session's page is its `url` (`/#/session/<id>`, from `reins.sessions.get` or `current()`). By default its tag is its url, so a page's later notification replaces its earlier one; one about `/` is new each time unless you give a tag. The rules for when Reins is in use, and for when you are at the Mac, apply here too.
 
 **Not about a session.** A notification can be about anything: a node, an Inbox item, a deploy. Give it a `tag` to name it, and a `url` for what a click opens, a Reins route (`/`, or one that starts with `/#/`):
 

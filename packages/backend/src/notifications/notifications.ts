@@ -60,7 +60,7 @@ function excerpt(text: string | null | undefined, max: number): string | null {
 }
 
 /** A session's Markdown (its first message, a reply) as a notification shows it: plain text. A caller's own
- * title and body are sent as given. */
+ * title and body are sent as given, unless it says they are Markdown (`markdown: true`). */
 export function plainText(markdown: string | null | undefined): string | null {
   if (!markdown) return null;
   return markdown
@@ -194,7 +194,9 @@ export class Notifications {
     return null;
   }
 
-  private message({ title, body, tag, url = "/" }: NotificationOptions): OutboxMessage {
+  private message({ title: given, body: givenBody, tag, url = "/", markdown = false }: NotificationOptions): OutboxMessage {
+    const title = markdown ? plainText(given) ?? "" : given;
+    const body = markdown ? plainText(givenBody) ?? undefined : givenBody;
     const trimmed = title.trim();
     if (!trimmed) throw new Error("A notification needs a title");
     // The page opens a hash route (`followPage`); anything else could leave Reins.

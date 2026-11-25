@@ -33,6 +33,7 @@ const send = sdkMethod({
       body: Type.Optional(Type.String({ maxLength: MAX_BODY })),
       url: Type.Optional(Type.String({ minLength: 1, maxLength: 500, description: "The Reins route a click opens: \"/\" or \"/#/…\" (\"/#/settings/nodes\", a session's url); visiting it, or a route under it, clears the notification. By default \"/\"." })),
       tag: Type.Optional(Type.String({ minLength: 1, maxLength: 200, description: "Replaces an earlier notification with this tag; clear(tag) removes it. By default its url (for \"/\", a new one each time)." })),
+      markdown: Type.Optional(Type.Boolean({ description: "The title and body are Markdown, such as an agent's text: sent as plain text (no **, `, links' URLs). By default they are sent as given." })),
     }),
   }],
   returns: NotificationResultSchema,

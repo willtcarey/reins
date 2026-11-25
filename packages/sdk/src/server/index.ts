@@ -952,6 +952,9 @@ export interface NotificationOptions {
   /** Replaces an earlier notification with the same tag; `clear(tag)` removes it. By default its url, so a
    * page's later notification replaces its earlier one; for `/`, a new one each time. */
   readonly tag?: string;
+  /** The title and body are Markdown (an agent's text): sent as plain text, as Reins sends a session's reply.
+   * By default they are sent as given, so plain text with `*` or `_` in it is kept. */
+  readonly markdown?: boolean;
 }
 
 export interface NotificationResult {

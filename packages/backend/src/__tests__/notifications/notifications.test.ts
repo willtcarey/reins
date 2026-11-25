@@ -139,6 +139,15 @@ describe("send", () => {
     }
   });
 
+  test("markdown: true sends the title and body as plain text; without it they are sent as given", async () => {
+    const phone = await registerPhone("Phone");
+    await notifications().send({ title: "Approve **the patch**?", body: "Adds `bnb.dev/cert-touch` to [23 Ingresses](https://x.test)", markdown: true });
+    await notifications().send({ title: "snake_case *literal*", body: "`kept`" });
+    const [rendered, given] = await Promise.all(service.requests.map(request => opened(request, phone.subscriber)));
+    expect(rendered).toMatchObject({ title: "Approve the patch?", body: "Adds bnb.dev/cert-touch to 23 Ingresses" });
+    expect(given).toMatchObject({ title: "snake_case *literal*", body: "`kept`" });
+  });
+
   test("refuses a blank title", async () => {
     expect(notifications().send({ title: " " })).rejects.toThrow("A notification needs a title");
   });
