@@ -9,7 +9,7 @@ function fullOutput(value: unknown): string {
 }
 
 function installLocation() {
-  Reflect.set(globalThis, "location", { protocol: "http:", host: "localhost:3000" });
+  Reflect.set(globalThis, "location", { protocol: "http:", host: "localhost:3000", hash: "" });
 }
 
 function installStore(shell: AppShell, route: { name: string; params: Record<string, string> }) {
@@ -74,5 +74,27 @@ describe("AppShell route outlet", () => {
     expect(output).toContain("<file-search");
     expect(output).toContain("<file-browser");
     expect(output).toContain("<image-lightbox");
+    expect(output).toContain("<workspace-modal");
+  });
+});
+
+describe("AppShell's containers", () => {
+  const originalHistory = globalThis.history;
+  afterEach(() => Reflect.set(globalThis, "history", originalHistory));
+
+  test("close the modal for a view opened in the Inspector, which is under it, so the view shows beside the page", () => {
+    Reflect.set(globalThis, "location", { protocol: "http:", host: "localhost:3000", hash: "#/new?modal=/session/s1" });
+    let backs = 0;
+    Reflect.set(globalThis, "history", { state: { "reins:opened-modal": true }, back: () => { backs += 1; } });
+    const shell = new AppShell();
+    const modal = Reflect.get(shell, "modal");
+    modal.follow();
+    const { containers } = Reflect.get(shell, "sdkHost");
+    const view = { view: "file", source: { nodeId: "node", path: "/work" }, path: "README.md" };
+
+    containers.inspector.open(view);
+
+    expect(backs).toBe(1);
+    expect(Reflect.get(shell, "appStore").inspector.tabs.map((tab: { view: unknown }) => tab.view)).toEqual([view]);
   });
 });

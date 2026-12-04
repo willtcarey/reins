@@ -6,7 +6,7 @@
 import type { CurrentView, Disposer, View } from "@reins/sdk";
 import type { MainArea } from "../sdk-host/create-sdk.js";
 import type { ViewRegistry } from "../sdk-host/view-registry.js";
-import { appRouter, hasOwnRoute, mainViewHash, mainViewOf, navigate } from "./app-router.js";
+import { appRouter, hasOwnRoute, mainViewHash, mainViewOf, navigate, splitModalHash } from "./app-router.js";
 
 /** Where the main area's routes are: the browser's history, in the app. */
 export interface MainHistory {
@@ -62,7 +62,8 @@ export class RoutedMainArea implements MainArea {
     }
     const hash = mainViewHash(view);
     if (!hash) throw new Error(`The main area cannot show this "${view.view}" view`);
-    const shown = mainViewOf(appRouter.resolve(this.history.hash));
+    // A modal shown over the page closes: the view goes under it, where the user would not see it.
+    const shown = mainViewOf(appRouter.resolve(splitModalHash(this.history.hash).main));
     this.history.go(hash, shown != null && this.isShown(shown, view));
     // On a phone, opening what the workspace already shows still brings its page forward.
     this.page()?.revealMain();

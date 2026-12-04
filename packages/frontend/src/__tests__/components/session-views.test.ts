@@ -151,6 +151,48 @@ function kindsApp() {
   return { ...session, kindOf, pinned };
 }
 
+describe("a session in the modal", () => {
+  test("is its Chat over its own store, which pins nothing in the Inspector under the modal", () => {
+    const { app, mount, kindOf } = kindsApp();
+    kindOf("s1", "agent", agentViews);
+
+    const { mounted, pane: chat } = mount({ view: "session", sessionId: "s1" }, paneContext("modal"));
+
+    if (!(chat instanceof SessionChatPane)) throw new Error("Expected the session's chat");
+    expect(chat.session?.sessionId).toBe("s1");
+    expect(mounted?.subject?.()).toEqual([{ type: "session", id: "s1" }]);
+    expect(app.inspector.tabs).toEqual([]);
+  });
+
+  test("beside the same session in the main area shares its conversation and its diff, which outlive either view", () => {
+    const { app, mount, kindOf } = kindsApp();
+    kindOf("s1", "agent", agentViews);
+    const inMain = mount({ view: "session", sessionId: "s1" });
+    const inModal = mount({ view: "session", sessionId: "s1" }, paneContext("modal"));
+    const changesInMain = mount({ view: "session-changes", sessionId: "s1" });
+    const changesInModal = mount({ view: "session-changes", sessionId: "s1" }, paneContext("modal"));
+    if (!(inMain.pane instanceof SessionChatPane) || !(inModal.pane instanceof SessionChatPane)) throw new Error("Expected two chats");
+    if (!(changesInMain.pane instanceof SessionChangesPane) || !(changesInModal.pane instanceof SessionChangesPane)) throw new Error("Expected two reviews");
+    const mainChat = inMain.pane.session;
+    let toldMain = 0;
+    mainChat?.subscribe(() => { toldMain += 1; });
+
+    expect(changesInModal.pane.diff).toBe(changesInMain.pane.diff);
+    inModal.mounted?.dispose?.();
+    changesInModal.mounted?.dispose?.();
+    app.activeConversationsStore.addOptimisticUserMessage("s1", [{ type: "text", text: "Still there?" }], "c1");
+    app.activeConversationsStore.flushNotifications("s1");
+
+    expect(toldMain).toBeGreaterThan(0);
+    expect(app.diffs.use("s1").diff).toBe(changesInMain.pane.diff!);
+    expect(pinnedViews(app)).toEqual([{ view: "diff-file-tree", sessionId: "s1" }]);
+  });
+});
+
+function pinnedViews(app: AppStore) {
+  return app.inspector.tabs.filter((tab) => tab.pinned).map((tab) => tab.view);
+}
+
 describe("a session's tabs", () => {
   test("of an agent are its Chat and Changes, keyed by the session, and pin the Inspector's Changes while its Chat is mounted", () => {
     const { app, mount, kindOf, pinned } = kindsApp();

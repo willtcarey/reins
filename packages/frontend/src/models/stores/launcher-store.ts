@@ -4,7 +4,7 @@
  * last answer shows until its next one comes, so the list does not fill in while the user looks at it.
  */
 
-import type { Command, Disposer, Icon, LauncherContext, LauncherItem, Workspace } from "@reins/sdk";
+import type { Command, Disposer, Icon, LauncherContext, LauncherItem, View, Workspace } from "@reins/sdk";
 import { fuzzyMatch } from "../../helpers/fuzzy-match.js";
 import { commandAvailable, type CommandRegistry } from "../../sdk-host/commands.js";
 import type { LauncherSources } from "../../sdk-host/launcher.js";
@@ -29,6 +29,8 @@ export interface LauncherStoreOptions {
   timeoutMs?: number;
   /** An extension's items failed or came late: they are left out. */
   onError?: (extension: string, error: unknown) => void;
+  /** Opens an item's view in the modal (`workspace.open(view, { in: "modal" })`). */
+  openInModal?: (view: View) => void;
 }
 
 const NO_ICON: Icon = { mount() {} };
@@ -137,9 +139,12 @@ export class LauncherStore {
   }
 
   /** Records the item as run, then runs it; rejects as it does. */
-  async run(item: LauncherItem): Promise<void> {
+  /** Runs the item, or with `in: "modal"` opens the view it names in the modal (an item without one runs). */
+  async run(item: LauncherItem, { in: container }: { in?: "modal" } = {}): Promise<void> {
     this.recordRun(item.id);
-    await item.run();
+    const { openInModal } = this.options;
+    if (container === "modal" && item.view && openInModal) openInModal(item.view);
+    else await item.run();
   }
 
   recordRun(id: string): void {

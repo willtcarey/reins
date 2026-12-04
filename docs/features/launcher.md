@@ -7,6 +7,7 @@ One list of things to open or do, from anywhere: sessions, the commands that app
 - **Open**: `Cmd+K` (Mac) / `Ctrl+K` (other), or the magnifying glass in the sidebar's header (on small screens, in the top bar next to the menu button)
 - **Close**: `Escape`, click the backdrop, choose an item, or press `Cmd+K` again
 - **Move**: the arrow keys move the selection (it wraps around); `Enter` runs the selected item
+- **Open in a modal**: `Cmd+Enter` / `Ctrl+Enter`, or `Cmd`/`Ctrl`+click, opens a session in the modal over the page you are on ([workspace-panes.md](workspace-panes.md) *The modal*) instead of going to it; on an item that opens no view (a command), it runs the item
 - **Search**: type to fuzzy-filter every item by its title and its second line
 
 Choosing an item closes the Launcher and does what the item is for. If that fails, a message tells you why.

@@ -10,7 +10,7 @@
  * react to events:
  *   `query-change` — detail: query string
  *   `confirm`      — detail: selected index
- *   `palette-alternate-confirm` — detail: selected index, on ⌘/Ctrl+Enter
+ *   `palette-alternate-confirm` — detail: selected index, on ⌘/Ctrl+Enter or ⌘/Ctrl+click
  *   `close`        — user pressed Escape
  *
  * No shadow DOM — uses `createRenderRoot() { return this; }` like the rest
@@ -194,7 +194,7 @@ export class SearchPalette extends LitElement {
           class="w-full min-w-0 cursor-pointer transition-colors ${
             i === this._selectedIndex ? "bg-zinc-700" : "hover:bg-zinc-700/50"
           }"
-          @click=${() => this.dispatchConfirm(i)}
+          @click=${(event: MouseEvent) => this.dispatchConfirm(i, event.metaKey || event.ctrlKey)}
           @mouseenter=${() => { this._selectedIndex = i; }}
         >
           ${this.renderItem(i, i === this._selectedIndex)}
@@ -207,9 +207,9 @@ export class SearchPalette extends LitElement {
     return items;
   }
 
-  private dispatchConfirm(index: number) {
+  private dispatchConfirm(index: number, alternate = false) {
     this._selectedIndex = index;
-    this.dispatchEvent(paletteConfirmEvent(index));
+    this.dispatchEvent(alternate ? paletteAlternateConfirmEvent(index) : paletteConfirmEvent(index));
   }
 }
 

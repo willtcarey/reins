@@ -14,6 +14,7 @@ import "../file-viewer/file-viewer.js";
 import "./file-tree.js";
 import { closeIcon, fileSearchIcon, menuIcon, uploadIcon } from "../../ui/icons.js";
 import { showToast } from "../../ui/toast.js";
+import { cancelInto, syncTopLayer, TOP_LAYER_OVERLAY } from "../../ui/top-layer.js";
 
 function isFileInput(target: EventTarget | null): target is HTMLInputElement {
   return target !== null && "files" in target && "value" in target;
@@ -48,6 +49,11 @@ export class FileBrowser extends LitElement {
     const open = this.store?.browserOpen ?? false;
     if (open && !this._wasOpen) this._mobileTreeOpen = false;
     this._wasOpen = open;
+    if (!open) syncTopLayer(this, false);
+  }
+
+  override updated() {
+    syncTopLayer(this, this.store?.browserOpen ?? false);
   }
 
   private close() {
@@ -118,10 +124,12 @@ export class FileBrowser extends LitElement {
     const nodeName = store.nodeName;
 
     return html`
-      <div
+      <dialog
         id="file-browser-backdrop"
-        class="fixed inset-0 z-[var(--layer-overlay)] ${store.browserOpen ? "flex" : "hidden"} items-center justify-center bg-black/70 sm:px-4"
+        class="${TOP_LAYER_OVERLAY} fixed inset-0 z-[var(--layer-overlay)] ${store.browserOpen ? "flex" : "hidden"} items-center justify-center bg-black/70 sm:px-4"
+        aria-label="File browser"
         @click=${this.handleBackdropClick}
+        @cancel=${cancelInto(() => this.close())}
       >
         <div
           class="w-[100vw] h-[100dvh] min-w-0 min-h-0 sm:w-[90vw] sm:h-[90vh] overflow-hidden bg-zinc-800 sm:ring-1 sm:ring-zinc-600 sm:rounded-lg shadow-2xl flex flex-col"
@@ -196,7 +204,7 @@ export class FileBrowser extends LitElement {
             ></file-viewer>
           </div>
         </div>
-      </div>
+      </dialog>
     `;
   }
 }

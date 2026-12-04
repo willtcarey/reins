@@ -46,9 +46,16 @@ export interface MainArea extends Container {
   subscribe(listener: () => void): Disposer;
 }
 
-/** The workspace's containers by ID; the main area also answers `workspace.current` and `onDidChange`. */
+/** The modal (`RoutedModal` in the app): one view over the page, which `workspace.current` answers first while it shows one. */
+export interface ModalArea extends MainArea {
+  /** Closes the modal when it shows the view (`workspace.close`). */
+  closeView(view: View): void;
+}
+
+/** The workspace's containers by ID; the modal and the main area also answer `workspace.current` and `onDidChange`. */
 export interface SdkContainers extends Readonly<Record<ContainerId, Container>> {
   readonly main: MainArea;
+  readonly modal: ModalArea;
   /** Also closes a view's tab (`workspace.close`). */
   readonly inspector: Container & { closeView(view: View): void };
 }
@@ -96,14 +103,16 @@ export function createReinsSdk<A extends HttpApi = HttpApi>(
     icon: scoped(pane.icon),
     ...(pane.toolbar ? { toolbar: scoped(pane.toolbar) } : {}),
   });
-  const { main } = containers;
+  const { main, modal } = containers;
+  // The modal's view is the one the user works in while it shows: a command run from its composer acts on its session.
+  const current = (): CurrentView | null => modal.current() ?? main.current();
   const disposers: Disposer[] = [];
   const own = (dispose: Disposer): Disposer => {
     disposers.push(dispose);
     return dispose;
   };
   const currentSubject = <K extends keyof SubjectTypes>(type: K): SubjectTypes[K] | null => {
-    const found = main.current()?.subject.find((subject): subject is Subject & { type: K; id: SubjectTypes[K] } => subject.type === type);
+    const found = current()?.subject.find((subject): subject is Subject & { type: K; id: SubjectTypes[K] } => subject.type === type);
     return found ? found.id : null;
   };
   const api = http.extension(extension.name);
@@ -111,10 +120,16 @@ export function createReinsSdk<A extends HttpApi = HttpApi>(
     files: app.files,
     workspace: Object.freeze({
       open: (view: View, { in: container = "inspector" }: OpenOptions = {}) => containers[container].open(view),
-      close: (view: View) => containers.inspector.closeView(view),
-      current: () => main.current(),
+      close: (view: View) => {
+        containers.inspector.closeView(view);
+        modal.closeView(view);
+      },
+      current,
       currentSubject,
-      onDidChange: (listener: () => void) => own(main.subscribe(listener)),
+      onDidChange: (listener: () => void) => {
+        const stops = [main.subscribe(listener), modal.subscribe(listener)];
+        return own(() => { for (const stop of stops) stop(); });
+      },
     }),
     views: Object.freeze({
       register: <K extends keyof ViewTypes>(name: K, renderer: ViewRenderer<ViewTypes[K]>) => own(app.views.register(name, scope ? {

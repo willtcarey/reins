@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Command, LauncherContext, LauncherItem } from "@reins/sdk";
+import type { Command, LauncherContext, LauncherItem, View } from "@reins/sdk";
 import { LauncherStore, type RecentStorage } from "../../../models/stores/launcher-store.js";
 import { CommandRegistry } from "../../../sdk-host/commands.js";
 import { LauncherSources } from "../../../sdk-host/launcher.js";
@@ -26,8 +26,9 @@ function launcherStore({ context = { current: null, session: null }, storage = m
   const sources = new LauncherSources();
   const commands = new CommandRegistry();
   const errors: string[] = [];
-  const store = new LauncherStore({ sources, commands, context: async () => context, storage, timeoutMs, onError: (extension) => errors.push(extension) });
-  return { store, sources, commands, errors };
+  const inModal: View[] = [];
+  const store = new LauncherStore({ sources, commands, context: async () => context, storage, timeoutMs, onError: (extension) => errors.push(extension), openInModal: (view) => inModal.push(view) });
+  return { store, sources, commands, errors, inModal };
 }
 
 const ids = (items: readonly LauncherItem[]) => items.map(({ id }) => id);
@@ -60,6 +61,23 @@ describe("gathering", () => {
 
     expect(runs).toEqual([""]);
     await expect(store.run(store.items[1]!)).rejects.toThrow("Say what to remind you of");
+  });
+
+  test("opens in the modal the view of an item that opens one, as the item it ran; an item without one runs", async () => {
+    const { store, sources, inModal } = launcherStore();
+    const runs: string[] = [];
+    sources.set("sessions", () => [
+      item("session:s1", { view: { view: "session", sessionId: "s1" }, run: () => { runs.push("s1"); } }),
+      item("process:1", { run: () => { runs.push("process"); } }),
+    ]);
+    await store.gather();
+
+    await store.run(store.items[0]!, { in: "modal" });
+    await store.run(store.items[1]!, { in: "modal" });
+
+    expect(inModal).toEqual([{ view: "session", sessionId: "s1" }]);
+    expect(runs).toEqual(["process"]);
+    expect(store.filter("").map(({ id }) => id)).toEqual(["process:1", "session:s1"]);
   });
 
   test("gives each extension where the user is", async () => {

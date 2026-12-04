@@ -1,6 +1,7 @@
 import { LitElement, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import type { OpenImageViewerDetail } from "./events.js";
+import { cancelInto, syncTopLayer, TOP_LAYER_OVERLAY } from "../ui/top-layer.js";
 
 export interface FittedImageSizeInput {
   naturalWidth: number;
@@ -91,6 +92,14 @@ export class ImageLightbox extends LitElement {
         this.querySelector<HTMLButtonElement>('[data-role="image-lightbox-close"]')?.focus();
       }
     });
+  }
+
+  override willUpdate() {
+    if (!this.isOpen) syncTopLayer(this, false);
+  }
+
+  override updated() {
+    syncTopLayer(this, this.isOpen);
   }
 
   close() {
@@ -213,11 +222,10 @@ export class ImageLightbox extends LitElement {
       : "";
 
     return html`
-      <div
-        class="fixed inset-0 z-[var(--layer-palette)] flex flex-col bg-zinc-950/95 text-zinc-100"
-        role="dialog"
-        aria-modal="true"
+      <dialog
+        class="${TOP_LAYER_OVERLAY} fixed inset-0 z-[var(--layer-palette)] flex flex-col bg-zinc-950/95 text-zinc-100"
         aria-label="Image preview"
+        @cancel=${cancelInto(() => this.close())}
       >
         <div class="flex shrink-0 items-center gap-3 border-b border-zinc-800 bg-zinc-950/95 px-3 py-2">
           <div class="min-w-0 flex-1 truncate text-sm font-medium text-zinc-200" title=${this.imageTitle}>${this.imageTitle}</div>
@@ -276,7 +284,7 @@ export class ImageLightbox extends LitElement {
             />
           </div>
         </div>
-      </div>
+      </dialog>
     `;
   }
 }

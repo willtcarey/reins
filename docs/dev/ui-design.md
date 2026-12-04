@@ -32,6 +32,8 @@ Overlapping UI elements use a shared z-index system rather than magic numbers. C
   content    ─── 10  (sticky diff card headers, etc.)
 ```
 
+A modal `<dialog>` (`<app-dialog>`, the modal container) is in the browser's top layer, above every z-index, and makes the rest of the page inert. So the app's own overlays (the Launcher, file search, the file browser, the image viewer) are modal `<dialog>`s too (`ui/top-layer.ts`), shown with `showModal()` when they open, which puts them above whatever modal was shown before; their z-index orders them only among elements outside the top layer. Popovers inside a dialog (the composer's suggestions, `popover-menu`) are its descendants and stay usable.
+
 The key design constraint is that **palettes render above overlays**. This lets the user open the file search palette (`Cmd+P`, palette layer) on top of the file browser (overlay layer) to switch files without closing the browser.
 
 When adding new overlapping UI, pick the appropriate layer variable. If a new layer is genuinely needed, add it to `app.css` with a comment and update this table.

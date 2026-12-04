@@ -65,8 +65,9 @@ describe("Recent sessions", () => {
     expect(heard).toBeGreaterThan(heardBefore);
   });
 
-  test("a row's menu copies its ID, marks it read or unread unless it runs, renames it and archives it", () => {
-    const { reins } = testSdk<RecentSessionsApi>({ extension });
+  test("a row's menu opens its session in the modal, copies its ID, marks it read or unread unless it runs, renames it and archives it", () => {
+    const { reins, modal } = testSdk<RecentSessionsApi>({ extension });
+    reins.views.register("session", { pane: { title: () => "Chat", description: () => "", icon: { mount: () => {} }, mount: () => {} } });
     const renamed: string[] = [];
     const sdk = { ...reins, ui: { renameSession: async (sessionId: string) => { renamed.push(sessionId); return true; } } };
     const recent = new RecentSessions(sdk, 0);
@@ -75,11 +76,13 @@ describe("Recent sessions", () => {
     const labels = (activity: RecentSession["activity"]) => actions(activity).map(({ label }) => label);
 
     void actions(null).find(({ label }) => label === "Rename")?.run();
+    void actions(null).find(({ label }) => label === "Open in a modal")?.run();
 
-    expect(labels(null)).toEqual(["Copy session ID", "Mark as unread", "Rename", "Archive"]);
-    expect(labels("unread")).toEqual(["Copy session ID", "Mark as read", "Rename", "Archive"]);
-    expect(labels("running")).toEqual(["Copy session ID", "Rename", "Archive"]);
+    expect(labels(null)).toEqual(["Open in a modal", "Copy session ID", "Mark as unread", "Rename", "Archive"]);
+    expect(labels("unread")).toEqual(["Open in a modal", "Copy session ID", "Mark as read", "Rename", "Archive"]);
+    expect(labels("running")).toEqual(["Open in a modal", "Copy session ID", "Rename", "Archive"]);
     expect(renamed).toEqual(["s1"]);
+    expect(modal.view).toEqual({ view: "session", sessionId: "s1" });
   });
 
   test("draws again when the main area's session changes, not when only what else it is about does", () => {

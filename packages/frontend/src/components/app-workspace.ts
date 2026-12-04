@@ -44,6 +44,8 @@ export class AppWorkspace extends LitElement {
    * session's Chat and Changes, or alone (the new session page, an extension's page, a file). Null for nothing.
    */
   @property({ attribute: false }) mainView: View | null = null;
+  /** The modal shows a view over the workspace: the main area's views are hidden under it, though they stay mounted. */
+  @property({ attribute: false }) covered = false;
 
   /** The view it shows and what that is about (`workspace.current()`), as the mounted view says; null when it shows none. */
   current(): CurrentView | null {
@@ -153,7 +155,7 @@ export class AppWorkspace extends LitElement {
    * the SDK has keyboard shortcuts; nothing without a session whose checkout is known.
    */
   private handleGlobalKeydown = (event: KeyboardEvent) => {
-    if (!(event.metaKey || event.ctrlKey) || event.key !== "p") return;
+    if (!(event.metaKey || event.ctrlKey) || event.key !== "p" || this.covered) return;
     const session = this.current()?.subject.find((subject) => subject.type === "session");
     const placement = typeof session?.id === "string" ? this.application?.sessionCache.getDetail(session.id)?.placement : null;
     if (!placement?.path) return;
@@ -289,7 +291,7 @@ export class AppWorkspace extends LitElement {
     // another key (another session's Chat) is mounted anew rather than updated to it.
     const columns = tabs.map((tab, index) => {
       const shown = index === shownIndex;
-      const visible = shown && (!mobile || this.activePane === "main");
+      const visible = shown && !this.covered && (!mobile || this.activePane === "main");
       const column = `--column: ${index + 2};`;
       return keyed(app.views.keyOf(tab), html`
         ${mobile ? html`<div class="z-20 row-start-1 min-w-0 overflow-hidden [grid-column:var(--column)]" style=${column}>${this.renderMainToolbar(app, tabs, index)}</div>` : nothing}

@@ -159,8 +159,9 @@ export function activeItemChangeEvent(id: string) {
   return componentEvent("active-item-change", id);
 }
 
-export function selectSessionEvent(sessionId: string, projectId?: number | null) {
-  return componentEvent("select-session", { projectId, sessionId });
+/** A session row chosen: its session opens in the main area, or in the modal (`in`). */
+export function selectSessionEvent(sessionId: string, projectId?: number | null, container?: "modal") {
+  return componentEvent("select-session", container ? { projectId, sessionId, in: container } : { projectId, sessionId });
 }
 
 export function newSessionEvent(projectId: number | null) {

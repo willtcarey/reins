@@ -126,7 +126,7 @@ export interface PaneContext {
   /**
    * Says that what the view is about (`MountedView.subject`) may have changed without the host showing anything
    * new, such as a review scrolled to another file: the host asks `subject()` again and tells `onDidChange`
-   * listeners if it differs. Only the main area's view is asked, so elsewhere it does nothing.
+   * listeners if it differs. Only the main area's and the modal's views are asked, so in the Inspector it does nothing.
    */
   subjectChanged(): void;
 }
@@ -153,7 +153,7 @@ export interface MountedView<V extends View = View, C = WorkspaceContext> {
   /**
    * What the view is about now, most specific first (`Workspace.current`): a dashboard gives the session it has
    * in focus. Asked when something needs it, such as a command, so it answers synchronously from what the view
-   * holds. Without it, the view is about nothing. Only the main area's view is asked, for now.
+   * holds. Without it, the view is about nothing. Only the main area's and the modal's views are asked, for now.
    */
   subject?(): readonly Subject[];
   /**
@@ -176,7 +176,7 @@ export interface ViewPresentation<V extends View = View, C = WorkspaceContext> {
 
 /**
  * A view as a block of its own in a container: an Inspector tab, the main area's page (`workspace.open(view,
- * { in: "main" })`), and later a modal. One presentation for every container: the container draws its own
+ * { in: "main" })`), or the modal (`{ in: "modal" }`). One presentation for every container: the container draws its own
  * frame (a tab, a header, the browser tab's title) from the title, description and icon, and says which it is
  * in the context.
  */
@@ -193,7 +193,7 @@ export interface PanePresentation<V extends View = View> extends ViewPresentatio
   /**
    * Draws the view's controls (a filter, a button) in the host's toolbar, in place of its title, with the same
    * lifecycle as a view; the host keeps the rest of the toolbar (the sidebar button, the connection status, its
-   * menu). Only the main area shows it, for now. Without it the toolbar shows the title, and on a wide screen
+   * menu). The main area and the modal show it. Without it the toolbar shows the title, and on a wide screen
    * the main area has no toolbar: the view fills it.
    */
   toolbar?: ViewPresentation<V, PaneContext>;
@@ -250,12 +250,14 @@ export interface Views {
 // ---------------------------------------------------------------------------
 
 /**
- * A container of the workspace, by ID; later layouts add IDs. Both show a view's `pane`. The Inspector
+ * A container of the workspace, by ID; later layouts add IDs. Each shows a view's `pane`. The Inspector
  * shows views as tabs. The main area shows one view at a time, the page of a route the host derives
  * from the view, so opening a view there navigates (Back returns to the one before), and a reload or a
- * link shows the same view. The app's `session` view is shown there too.
+ * link shows the same view. The app's `session` view is shown there too. The modal shows one view at a
+ * time over the page, which stays as it was under it (a dialog; a full-screen sheet on a phone): its view
+ * is in the URL beside the main area's route, so Back closes it and a reload or a link shows it again.
  */
-export type ContainerId = "inspector" | "main";
+export type ContainerId = "inspector" | "main" | "modal";
 
 export interface OpenOptions {
   /** The container; the Inspector when left out. */
@@ -286,22 +288,26 @@ export interface Workspace {
    * phone the workspace on screen moves to the Inspector's page. In the main area it navigates to the
    * view: a history entry, except that the same view (`ViewRenderer.key`) shown there now is replaced
    * by this one in place, and it throws for a view without a `pane` presentation (the Inspector shows
-   * such a view as unavailable).
+   * such a view as unavailable). In the modal it shows the view over the page: a history entry when the
+   * modal was closed, and in place of the view it shows (and of its entry) otherwise, so Back closes it;
+   * it throws as the main area does.
    */
   open(view: KnownView, options?: OpenOptions): void;
   /**
-   * Closes the Inspector's tab of the view (the same view, by `ViewRenderer.key`), as the user's close would: a view
-   * done with its work, such as a form sent. It does nothing when no such tab is open, or when code holds it open.
+   * Closes the view where it is open, as the user's close would: its Inspector tab (the same view, by
+   * `ViewRenderer.key`), and the modal when it shows it. A view done with its work, such as a form sent.
+   * It does nothing where the view is not open, or for a tab code holds open.
    */
   close(view: KnownView): void;
   /**
-   * The main area's view now, and what it is about: a mounted view says it (`MountedView.subject`). Null on a page
-   * that is not a view (settings, a project's history, no session).
+   * The view the user works in now, and what it is about: the modal's while it shows one, else the main area's.
+   * A mounted view says what it is about (`MountedView.subject`). Null on a page that is not a view (settings,
+   * a project's history, no session) without a modal.
    */
   current(): CurrentView | null;
-  /** The ID of the main area's most specific subject of `type` now, or null when it is about none. */
+  /** The ID of the most specific subject of `type` of `current()`, or null when it is about none. */
   currentSubject<K extends keyof SubjectTypes>(type: K): SubjectTypes[K] | null;
-  /** Listens for the main area's view, or what it is about, changing: read `current()` again on hearing it. */
+  /** Listens for `current()`'s view, or what it is about, changing (a modal opened or closed too): read it again on hearing it. */
   onDidChange(listener: () => void): Disposer;
 }
 
@@ -699,6 +705,11 @@ export interface LauncherItem {
   readonly status?: "active" | "attention";
   /** Does what the item is for; the Launcher closes first. A rejection is shown to the user. */
   run(): void | Promise<void>;
+  /**
+   * The view the item opens, when it opens one (a session's): ⌘/Ctrl+Enter or ⌘/Ctrl+click opens it in the
+   * modal instead of running the item.
+   */
+  readonly view?: KnownView;
 }
 
 /** Where the user is when the Launcher opens. */

@@ -16,6 +16,21 @@ The Inspector's tabs belong to the checkout they were opened on. When you go to 
 - Tabs stay until you close them: while you switch between sessions, and when you leave the workspace (Settings, History) and come back. A file tab always shows its own checkout's file. A file tab is titled by the file's name, with its path as the tooltip. Tabs are not remembered across a reload.
 - A file tab shows the file from the checkout it was opened from. Opening a tab again reads the file again; when a session working in that checkout changes files (a write, edit or command finishes, or a turn ends), open files are read again too.
 
+## The modal
+
+The **modal** shows a session, or any other view, over the page you are on, without leaving it: for example a worker's session over a coordinator's Desk. Read it, answer it or approve something, then close it, and the page under it is as you left it (its scroll, its drafts).
+
+- **Open a session in the modal** from its row's menu in the sidebar (**Open in a modal**: right-click the row, or long-press it on a touch screen), or from the Launcher with ⌘/Ctrl+Enter or ⌘/Ctrl+click on a session. An extension opens its views there too (a coordinator's Desk opens a worker's session there).
+- **One at a time.** Opening another view in the modal shows it in place of the one it shows.
+- **One bar** at the top shows what the view is about (a session's name and its project), its tools (a session's files button and branch), **Open in main**, and a close button. A session shows its Chat only: for its Changes, use **Open in main**.
+- **Close it** with Esc, the close button, a click outside it, or the browser's Back. **Forward** opens it again. When Esc would close something in the modal first (the composer's `/` suggestions), it closes that only.
+- **Open in main** shows the modal's view in the main area in place of the page under it; Back returns to that page.
+- **It is in the URL** (`…?modal=/session/<id>`): a reload shows the same modal over the same page, and a link can open a session in a modal. Opening the modal adds one history entry; showing another view in it replaces that entry, so Back closes the modal rather than stepping through each view it showed.
+- **A file opened from the modal** (a file named in its conversation) closes the modal and opens in the Inspector, beside the page the modal was over: the Inspector is under the modal, where you would not see it.
+- A session in the modal works as in the main area: its conversation streams, its composer takes text, `/` suggestions, images pasted or dropped; reading it marks it read. The Launcher, file search, the file browser and the image viewer open over it.
+- **Resize it** by dragging any edge or corner. Hold Option (Alt) while you drag to resize it from its centre, as on macOS. The next modal opens at the same size and place.
+- On a phone the modal is a full-screen sheet, with a back arrow in place of the close button.
+
 ## File references in messages
 
 Files named in a finished message become links: click one to open the file in the Inspector (on a phone, the Inspector page opens too). This works in your messages and the agent's alike, in ordinary text and in inline code.

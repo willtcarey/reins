@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { ReinsHttpError } from "@reins/client";
 import type { FileReferenceView } from "../../extensions/message-file-references/message-file-references.js";
-import type { DecorationSpan, MessageDecorator, Source } from "@reins/sdk";
+import type { DecorationSpan, MessageDecorator, ReinsSdk, Source } from "@reins/sdk";
 import type { DecoratedSegment } from "../../sdk-host/decorators.js";
 import { shownNewSession, shownSession, testSdk, paneContext } from "../helpers/reins-sdk.js";
 import { registerInboxPage } from "../helpers/inbox-page.js";
@@ -175,6 +175,66 @@ describe("workspace.open", () => {
     reins.workspace.open({ view: "session", sessionId: "s2" }, { in: "main" });
 
     expect(mainHistory).toEqual(["#/session/s1", "#/session/s2"]);
+  });
+});
+
+/** A session's Chat as a pane, as the app registers it. */
+function registerSessionPane(reins: ReinsSdk) {
+  reins.views.register("session", { key: (view) => view.sessionId, pane: { title: () => "Chat", description: () => "", icon: { mount: () => {} }, mount: () => {} } });
+}
+
+describe("the modal", () => {
+  test("shows a view opened in it over the page, which stays under it, in a history entry of its own", () => {
+    const { reins, modal, mainHistory, shownViews } = testSdk({ current: shownSession("s1") });
+    registerInboxPage(reins);
+
+    reins.workspace.open({ view: "test-inbox", repository: "reins" }, { in: "modal" });
+
+    expect(modal.view).toEqual({ view: "test-inbox", repository: "reins" });
+    expect(mainHistory).toEqual(["#/session/s1", "#/session/s1?modal=/view/test-inbox%3Frepository%3Dreins"]);
+    expect(shownViews).toEqual([]);
+  });
+
+  test("is what the workspace is about while it shows a view, so a command run from it acts on its session", () => {
+    const { reins, modalAbout } = testSdk({ current: shownSession("s1", { projectId: 7, taskId: 3 }) });
+    registerSessionPane(reins);
+    let told = 0;
+    reins.workspace.onDidChange(() => { told += 1; });
+
+    reins.workspace.open({ view: "session", sessionId: "s2" }, { in: "modal" });
+    modalAbout([{ type: "session", id: "s2" }]);
+
+    expect(reins.workspace.current()).toEqual({ view: { view: "session", sessionId: "s2" }, subject: [{ type: "session", id: "s2" }] });
+    expect([reins.workspace.currentSubject("session"), reins.workspace.currentSubject("project")]).toEqual(["s2", null]);
+    expect(told).toBe(1);
+
+    reins.workspace.close({ view: "session", sessionId: "s2" });
+    modalAbout([]);
+
+    expect(reins.workspace.currentSubject("session")).toBe("s1");
+    expect(told).toBe(2);
+  });
+
+  test("closes when the main area opens a view, which would be under it", () => {
+    const { reins, modal, mainHistory } = testSdk({ current: shownSession("s1") });
+    registerSessionPane(reins);
+
+    reins.workspace.open({ view: "session", sessionId: "s2" }, { in: "modal" });
+    reins.workspace.open({ view: "session", sessionId: "s3" }, { in: "main" });
+
+    expect(modal.view).toBeNull();
+    expect(mainHistory).toEqual(["#/session/s1", "#/session/s1?modal=/session/s2", "#/session/s3"]);
+  });
+
+  test("is closed by workspace.close only for the view it shows", () => {
+    const { reins, modal, closed } = testSdk();
+    registerSessionPane(reins);
+
+    reins.workspace.open({ view: "session", sessionId: "s2" }, { in: "modal" });
+    reins.workspace.close({ view: "session", sessionId: "s1" });
+
+    expect(modal.view).toEqual({ view: "session", sessionId: "s2" });
+    expect(closed).toEqual([{ view: "session", sessionId: "s1" }]);
   });
 });
 

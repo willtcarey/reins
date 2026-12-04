@@ -28,14 +28,15 @@ export class AppMainToolbar extends LitElement {
   @property({ type: Boolean }) isStandalone = false;
   @property({ type: Boolean }) connected = false;
   @property({ type: Boolean, attribute: "show-sidebar-button" }) showSidebarButton = false;
+  /** Leaves out the connection status: the modal's toolbar is over a page that shows it. */
+  @property({ type: Boolean, attribute: "hide-status" }) hideStatus = false;
   /** The main area's tabs; none (or one) while it shows a view alone. */
   @property({ attribute: false }) tabs: readonly MainTab[] = [];
   /** The tab this toolbar is over: on a phone each tab's page has a toolbar, which marks its own. */
   @property({ type: Number }) activeTab = 0;
   /** The title of the view shown, without tabs or a toolbar of its own (a phone's header shows it). */
   @property({ attribute: false }) pageTitle: string | null = null;
-  /** The shown view's own toolbar (`PanePresentation.toolbar`). */
-  /** The shown view's own toolbar; `key`, the view's identity, so a view of another one mounts it anew. */
+  /** The shown view's own toolbar (`PanePresentation.toolbar`); `key`, the view's identity, so a view of another one mounts it anew. */
   @property({ attribute: false }) viewToolbar: { presentation: Mountable; view: View; context: PaneContext; key: string } | null = null;
 
   private renderTabs() {
@@ -94,9 +95,9 @@ export class AppMainToolbar extends LitElement {
         ` : ""}
         ${this.tabs.length > 1 ? this.renderTabs() : ""}
         ${this.renderViewTools()}
-        <div class="hidden md:flex items-center gap-1 shrink-0">
+        ${this.hideStatus ? "" : html`<div class="hidden md:flex items-center gap-1 shrink-0">
           ${this.connected ? statusDot("success", { label: "Connected" }) : statusDot("danger", { label: "Disconnected" })}
-        </div>
+        </div>`}
         ${this.isStandalone ? html`
           <popover-menu
             triggerClass="px-1.5 py-2 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/70 rounded-md"

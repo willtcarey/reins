@@ -13,6 +13,7 @@ import { StoreController } from "../../controllers/store-controller.js";
 import type { FileBrowserStore } from "../../models/stores/file-browser-store.js";
 import { panelRightIcon } from "../../ui/icons.js";
 import { fuzzyMatch } from "../../helpers/fuzzy-match.js";
+import { cancelInto, syncTopLayer, TOP_LAYER_OVERLAY } from "../../ui/top-layer.js";
 import "../search-palette.js";
 import type { SearchPalette } from "../search-palette.js";
 
@@ -31,10 +32,12 @@ export class FileSearch extends LitElement {
 
   override willUpdate(changed: Map<string, unknown>) {
     if (changed.has("store")) this._storeCtrl.store = this.store;
+    if (!this.store?.searchOpen) syncTopLayer(this, false);
   }
 
   override updated() {
     const open = this.store?.searchOpen ?? false;
+    syncTopLayer(this, open);
     if (open && !this._wasOpen) {
       void this.updateComplete.then(() => {
         this._palette?.reset();
@@ -166,10 +169,12 @@ export class FileSearch extends LitElement {
     const items = store.results;
 
     return html`
-      <div
+      <dialog
         id="file-search-backdrop"
-        class="fixed inset-0 z-[var(--layer-palette)] flex items-start justify-center px-4 pt-[15vh] bg-black/40"
+        class="${TOP_LAYER_OVERLAY} fixed inset-0 z-[var(--layer-palette)] flex items-start justify-center px-4 pt-[15vh] bg-black/40"
+        aria-label="File search"
         @click=${this.handleBackdropClick}
+        @cancel=${cancelInto(() => this.close())}
       >
         <search-palette
           placeholder="Search files by name..."
@@ -186,7 +191,7 @@ export class FileSearch extends LitElement {
           @palette-alternate-confirm=${(e: CustomEvent<number>) => this.openInInspector(e.detail)}
           @close=${() => this.close()}
         ></search-palette>
-      </div>
+      </dialog>
     `;
   }
 }

@@ -10,6 +10,7 @@ import type { LauncherStore } from "../models/stores/launcher-store.js";
 import type { SearchPalette } from "./search-palette.js";
 import { statusDot } from "../ui/status-dot.js";
 import { showToast } from "../ui/toast.js";
+import { cancelInto, syncTopLayer, TOP_LAYER_OVERLAY } from "../ui/top-layer.js";
 import "./search-palette.js";
 import "./view-mount.js";
 
@@ -41,6 +42,7 @@ export class Launcher extends LitElement {
   }
 
   override willUpdate(changed: Map<string, unknown>) {
+    if (!this._open) syncTopLayer(this, false);
     if (changed.has("store")) {
       this._unsub?.();
       this._unsub = this.store?.subscribe(() => this._refilter()) ?? null;
@@ -48,6 +50,7 @@ export class Launcher extends LitElement {
   }
 
   override updated(changed: Map<string, unknown>) {
+    syncTopLayer(this, this._open);
     if (changed.has("_open") && this._open) {
       this._query = "";
       void this.store?.gather();
@@ -84,14 +87,15 @@ export class Launcher extends LitElement {
     this._refilter();
   }
 
-  private handleConfirm(e: CustomEvent<number>) {
+  private handleConfirm(e: CustomEvent<number>, modal = false) {
     const item = this._items[e.detail];
-    if (item) this.runItem(item);
+    if (item) this.runItem(item, modal);
   }
 
-  private runItem(item: LauncherItem) {
+  /** `modal`: ⌘/Ctrl+Enter or ⌘/Ctrl+click, which opens an item's view in the modal over the page shown. */
+  private runItem(item: LauncherItem, modal: boolean) {
     this.close();
-    this.store.run(item).catch((error: unknown) => {
+    this.store.run(item, modal ? { in: "modal" } : {}).catch((error: unknown) => {
       showToast(error instanceof Error ? error.message : String(error), "error");
     });
   }
@@ -107,6 +111,14 @@ export class Launcher extends LitElement {
     if (item.status === "attention") return statusDot("warning", { label: "Needs attention" });
     return nothing;
   }
+
+  private footerTemplate = html`
+    <div class="px-3 py-1.5 border-t border-zinc-700 flex items-center gap-3 text-[10px] text-zinc-500">
+      <span><kbd class="bg-zinc-700 px-1 py-0.5 rounded">Enter</kbd> open</span>
+      <span><kbd class="bg-zinc-700 px-1 py-0.5 rounded">⌘Enter</kbd> open a session in a modal</span>
+      <span><kbd class="bg-zinc-700 px-1 py-0.5 rounded">Esc</kbd> close</span>
+    </div>
+  `;
 
   private renderItem = (index: number) => {
     const item = this._items[index];
@@ -131,10 +143,12 @@ export class Launcher extends LitElement {
     const pending = this.store?.pending ?? false;
 
     return html`
-      <div
+      <dialog
         id="palette-backdrop"
-        class="fixed inset-0 z-[var(--layer-palette)] flex items-center justify-center px-4 bg-black/70"
+        class="${TOP_LAYER_OVERLAY} fixed inset-0 z-[var(--layer-palette)] flex items-center justify-center px-4 bg-black/70"
+        aria-label="Launcher"
         @click=${this.handleBackdropClick}
+        @cancel=${cancelInto(() => this.close())}
       >
         <search-palette
           placeholder="Search sessions and commands..."
@@ -143,10 +157,12 @@ export class Launcher extends LitElement {
           emptyMessage="Nothing found"
           .renderItem=${this.renderItem}
           @query-change=${this.handleQueryChange}
+          .footerTemplate=${this.footerTemplate}
           @confirm=${this.handleConfirm}
+          @palette-alternate-confirm=${(e: CustomEvent<number>) => this.handleConfirm(e, true)}
           @close=${() => this.close()}
         ></search-palette>
-      </div>
+      </dialog>
     `;
   }
 }

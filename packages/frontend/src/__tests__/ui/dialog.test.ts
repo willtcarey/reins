@@ -88,6 +88,22 @@ describe("AppDialog", () => {
     expect(submits).toBe(3);
   });
 
+  test("as a view, its edges and corners resize it, and it shows at the frame it was last resized to", () => {
+    const { dialog } = openDialog();
+    dialog.width = "view";
+    dialog.frameStorage = { getItem: () => null, setItem: () => {} };
+
+    const output = templateToString(dialog.render());
+    expect(output.match(/data-resize=\w+/g)?.map((match) => match.slice(12))).toEqual(["n", "s", "e", "w", "nw", "se", "ne", "sw"]);
+    expect(collectTemplateEventListeners(dialog.render(), "pointerdown")).toHaveLength(8);
+    expect(output).not.toContain("left:");
+
+    dialog.frameStorage = { getItem: () => JSON.stringify({ left: 40, top: 30, width: 900, height: 600 }), setItem: () => {} };
+    const resized = templateToString(dialog.render());
+    expect(resized).toContain("left: 40px");
+    expect(resized).toContain("width: 900px");
+  });
+
   test("without onSubmit it is no form", () => {
     const { dialog } = openDialog();
 

@@ -72,8 +72,11 @@ export class ProjectsSection extends LitElement {
     this.reins?.workspace.open(view, { in: "main" });
   }
 
-  private handleSelectSession(event: CustomEvent<{ sessionId: string }>) {
-    if (event.detail.sessionId) this.openMain({ view: "session", sessionId: event.detail.sessionId });
+  private handleSelectSession(event: CustomEvent<{ sessionId: string; in?: "modal" }>) {
+    const { sessionId, in: container } = event.detail;
+    if (!sessionId) return;
+    if (container === "modal") this.reins?.workspace.open({ view: "session", sessionId }, { in: "modal" });
+    else this.openMain({ view: "session", sessionId });
   }
 
   private handleNewSession(event: CustomEvent<{ projectId: number }>) {

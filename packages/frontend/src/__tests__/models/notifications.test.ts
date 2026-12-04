@@ -207,3 +207,8 @@ test("routedUrl is the route as a notification's url", () => {
   expect(routedUrl("#/")).toBe("/");
   expect(routedUrl("")).toBe("/");
 });
+
+test("routedUrl is the page under a modal, whose own notifications are cleared once it is read", () => {
+  expect(routedUrl("#/view/desk?modal=/session/abc")).toBe("/#/view/desk");
+  expect(routedUrl("#/?modal=/session/abc")).toBe("/");
+});

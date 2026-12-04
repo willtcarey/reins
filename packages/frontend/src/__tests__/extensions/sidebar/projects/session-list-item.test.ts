@@ -56,6 +56,17 @@ describe("SessionListItem", () => {
     expect(event.cancelBubble).toBe(true);
   });
 
+  test("opens its session in the modal from its menu, through whoever lists it", async () => {
+    const item = new SessionListItem();
+    item.session = session(null);
+    const selected: unknown[] = [];
+    item.addEventListener("select-session", (event) => { if (event instanceof CustomEvent) selected.push(event.detail); });
+
+    await infoCardActions(item).find((action) => action.label === "Open in a modal")?.run();
+
+    expect(selected).toEqual([{ sessionId: "session-1", projectId: item.session.projectId, in: "modal" }]);
+  });
+
   test("binds the accessible pin to the title line and keeps activity and delegates trailing", () => {
     const item = new SessionListItem();
     item.session = { ...session("running"), pinned: true };
@@ -75,7 +86,7 @@ describe("SessionListItem", () => {
     const item = new SessionListItem();
     item.session = session("unread");
 
-    expect(infoCardActions(item).map((action) => action.label)).toEqual(["Copy session ID", "Move session…"]);
+    expect(infoCardActions(item).map((action) => action.label)).toEqual(["Open in a modal", "Copy session ID", "Move session…"]);
   });
 
   test("marks an unread session read, and a read one unread", async () => {
@@ -103,6 +114,7 @@ describe("SessionListItem", () => {
     item.session = session(null);
 
     expect(infoCardActions(item).map((action) => action.label)).toEqual([
+      "Open in a modal",
       "Copy session ID",
       "Mark as unread",
       "Move session…",
@@ -121,6 +133,7 @@ describe("SessionListItem", () => {
 
     item.session = { ...session(null), pinned: true, archived: true };
     expect(infoCardActions(item).map((action) => action.label)).toEqual([
+      "Open in a modal",
       "Copy session ID",
       "Mark as unread",
       "Move session…",
@@ -167,6 +180,7 @@ describe("SessionListItem", () => {
     item.session = session("running");
 
     expect(infoCardActions(item).map((action) => action.label)).toEqual([
+      "Open in a modal",
       "Copy session ID",
       "Move session…",
       "Rename",

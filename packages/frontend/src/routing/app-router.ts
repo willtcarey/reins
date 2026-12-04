@@ -7,6 +7,8 @@ import { viewOfRouteParams, viewRouteHash } from "./view-route.js";
 
 export interface AppRouteRenderContext {
   app: AppStore;
+  /** Whether the modal shows a view over the page, which then hides the views it shows (`MountedView.setVisible`). */
+  covered?: boolean;
 }
 
 /** The host's own settings sections; each extension with settings has a page too (`/settings/extensions/<name>`).
@@ -36,13 +38,14 @@ function renderSettingsPage(app: AppStore, shown: { section?: SettingsSectionId;
 }
 
 /** One template for every workspace route, so the workspace stays mounted while its route changes. */
-function renderWorkspacePage(app: AppStore, route: Route): TemplateResult {
+function renderWorkspacePage({ app, covered = false }: AppRouteRenderContext, route: Route): TemplateResult {
   const view = mainViewOf(route);
   return html`
     <app-workspace
       class="block h-full"
       .app=${app}
       .mainView=${view}
+      .covered=${covered}
     ></app-workspace>
   `;
 }
@@ -54,31 +57,31 @@ export function createAppRouter(): FrontendRouter<AppRouteRenderContext, Templat
   router.register({
     name: "empty",
     pattern: "/",
-    renderPage: (route, { app }) => renderWorkspacePage(app, route),
+    renderPage: (route, context) => renderWorkspacePage(context, route),
   });
   router.register({
     name: "session",
     pattern: "/session/:sessionId",
-    renderPage: (route, { app }) => renderWorkspacePage(app, route),
+    renderPage: (route, context) => renderWorkspacePage(context, route),
   });
   router.register({
     name: "session-changes",
     pattern: "/session/:sessionId/changes",
-    renderPage: (route, { app }) => renderWorkspacePage(app, route),
+    renderPage: (route, context) => renderWorkspacePage(context, route),
   });
   router.register({
     name: "new-session",
     pattern: "/new",
     // A task is of a project, so it is chosen only with one.
     validate: ({ project, task }) => (project === undefined ? task === undefined : ID.test(project) && (task === undefined || ID.test(task))),
-    renderPage: (route, { app }) => renderWorkspacePage(app, route),
+    renderPage: (route, context) => renderWorkspacePage(context, route),
   });
   // Any other view the main area shows, its URL derived from it (view-route.ts).
   router.register({
     name: "view",
     pattern: "/view/:view",
     validate: ({ view }) => !!view && !hasOwnRoute(view),
-    renderPage: (route, { app }) => renderWorkspacePage(app, route),
+    renderPage: (route, context) => renderWorkspacePage(context, route),
   });
   router.register({
     name: "project-history",
@@ -128,8 +131,50 @@ export function createAppRouter(): FrontendRouter<AppRouteRenderContext, Templat
 
 export const appRouter = createAppRouter();
 
+/** The main area's route; the modal's part of the URL is not its. */
 export function parseHash(): Route {
-  return appRouter.resolve(location.hash);
+  return appRouter.resolve(splitModalHash(location.hash).main);
+}
+
+/**
+ * The query parameter the modal's view is in, over any route: the view's own route without its `#`, so a link opens
+ * the same modal over the same page. A main-area view cannot have a parameter of this name.
+ */
+const MODAL_PARAMETER = "modal";
+
+/** A hash's main-area route and the modal's route (null when no modal is shown), apart. */
+export function splitModalHash(hash: string): { main: string; modal: string | null } {
+  const start = hash.indexOf("?");
+  if (start < 0) return { main: hash, modal: null };
+  let modal: string | null = null;
+  const kept: string[] = [];
+  for (const part of hash.slice(start + 1).split("&")) {
+    if (!part.startsWith(`${MODAL_PARAMETER}=`)) {
+      kept.push(part);
+      continue;
+    }
+    try {
+      modal = decodeURIComponent(part.slice(MODAL_PARAMETER.length + 1)) || null;
+    } catch {
+      modal = null;
+    }
+  }
+  const path = hash.slice(0, start);
+  return { main: kept.length > 0 ? `${path}?${kept.join("&")}` : path, modal };
+}
+
+/** `main` with the modal's route in it, or without one for null. */
+export function withModalHash(main: string, modal: string | null): string {
+  const page = splitModalHash(main).main || "#/";
+  if (!modal) return page;
+  // Kept as themselves where a query value can hold them, so the URL reads as the view's route.
+  const value = encodeURIComponent(modal).replace(/%(3A|2F|2C|40)/g, (escaped) => decodeURIComponent(escaped));
+  return `${page}${page.includes("?") ? "&" : "?"}${MODAL_PARAMETER}=${value}`;
+}
+
+/** The view of the modal's route; null for none, or a route that is not a view's. */
+export function modalViewOf(modal: string | null): View | null {
+  return modal ? mainViewOf(appRouter.resolve(`#${modal}`)) : null;
 }
 
 const LAST_HASH_KEY = "reins:last-hash";

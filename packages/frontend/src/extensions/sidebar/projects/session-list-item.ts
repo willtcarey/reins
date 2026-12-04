@@ -62,6 +62,10 @@ export class SessionListItem extends LitElement {
   private cardActions(): InfoCardAction[] {
     const session = this.session;
     const actions: InfoCardAction[] = [{
+      // A look at the session without leaving the page shown, which the modal is over.
+      label: "Open in a modal",
+      run: () => this.dispatchEvent(selectSessionEvent(session.id, session.projectId, "modal")),
+    }, {
       label: "Copy session ID",
       run: () => this.copySessionId(),
     }];

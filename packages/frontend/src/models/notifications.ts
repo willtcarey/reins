@@ -11,6 +11,7 @@ import type { PresenceLevel } from "@backend/state.js";
 import type { DeviceKind } from "@backend/notifications/notification-store.js";
 import type { ReinsClient } from "@reins/client";
 import type { IAppClient } from "./ws-client.js";
+import { splitModalHash } from "../routing/app-router.js";
 
 
 /** What notifications need of the browser or app the page runs in. */
@@ -333,7 +334,8 @@ export function documentPageState(): PageState {
 
 /** The route as a notification's `url` (`/#/settings/nodes`, or `/`): visiting it clears those notifications. */
 export function routedUrl(hash = location.hash): string {
-  return hash && hash !== "#/" ? `/${hash}` : "/";
+  const page = splitModalHash(hash).main;
+  return page && page !== "#/" ? `/${page}` : "/";
 }
 
 const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
