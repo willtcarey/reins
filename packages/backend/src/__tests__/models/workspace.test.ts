@@ -1,13 +1,14 @@
 import { describe, test, expect } from "bun:test";
-import { chmodSync, mkdirSync, writeFileSync } from "fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { readdir } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { asyncIterableToText } from "../../async-iterable.js";
+import type { DiffFileSummary } from "../../models/diff-parser.js";
 import type { ReadFile } from "../../models/file-system.js";
 import { taskDiffTarget, Workspace } from "../../models/workspace.js";
 import { dedent } from "../helpers/text.js";
-import { useTestRepo, commitFile, git } from "../helpers/test-repo.js";
+import { useTestRepo, commitFile, git, mergeUpstream } from "../helpers/test-repo.js";
 import { localGit } from "../helpers/local-git.js";
 
 /** Diffs read no working-tree files (file reads are covered through a node by the file routes). */
@@ -287,6 +288,143 @@ describe("getChangedFiles", () => {
     const files = await workspaceOf(repo.dir).getChangedFiles("uncommitted");
 
     expect(files).toEqual([{ path: "notes café.md", additions: 1, removals: 0 }]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// getChangedFiles — measured against the later of the local and upstream base
+// ---------------------------------------------------------------------------
+
+const paths = (files: DiffFileSummary[]) => files.map((file) => file.path).toSorted();
+const lines = (output: string) => output.split("\n").filter(Boolean);
+
+describe("getChangedFiles — against the later of the local and upstream base", () => {
+  const repo = useTestRepo({ withRemote: true });
+
+  test("local main behind origin: a branch session's diff is only its work", async () => {
+    await mergeUpstream(repo, ["upstream.txt"]);
+    await git(repo.dir, ["checkout", "-q", "-b", "task/x", "origin/main"]);
+    await commitFile(repo.dir, "work.txt", "work\n", "The session's work");
+    writeFileSync(join(repo.dir, "new.txt"), "new\n");
+
+    expect(paths(await workspaceOf(repo.dir).getChangedFiles("branch", { branch: "task/x" }))).toEqual(["new.txt", "work.txt"]);
+    // A session with no task: the checkout's HEAD.
+    expect(paths(await workspaceOf(repo.dir).getChangedFiles("branch"))).toEqual(["new.txt", "work.txt"]);
+  });
+
+  test("local main behind origin: a branch not checked out is measured the same way", async () => {
+    await mergeUpstream(repo, ["upstream.txt"]);
+    await git(repo.dir, ["branch", "task/x", "origin/main"]);
+    await git(repo.dir, ["checkout", "-q", "task/x"]);
+    await commitFile(repo.dir, "work.txt", "work\n", "The session's work");
+    await git(repo.dir, ["checkout", "-q", "main"]);
+
+    expect(paths(await workspaceOf(repo.dir).getChangedFiles("branch", { branch: "task/x" }))).toEqual(["work.txt"]);
+    const patch = await asyncIterableToText(workspaceOf(repo.dir).getDiffPatchStream(3, "branch", { branch: "task/x" }));
+    expect(patch).toContain("b/work.txt");
+    expect(patch).not.toContain("upstream.txt");
+  });
+
+  test("local main behind origin: a task without a branch, recorded on the stale main, in a worktree from origin, shows only its work", async () => {
+    const started = await git(repo.dir, ["rev-parse", "main"]);
+    await mergeUpstream(repo, ["upstream-1.txt", "upstream-2.txt"]);
+    const worktree = join(mkdtempSync(join(tmpdir(), "reins-test-wt-")), "wt");
+    try {
+      await git(repo.dir, ["worktree", "add", "-q", "--detach", worktree, "origin/main"]);
+      await commitFile(worktree, "work.txt", "work\n", "The task's work");
+      writeFileSync(join(worktree, "new.txt"), "new\n");
+
+      const files = await workspaceOf(worktree).getChangedFiles("branch", taskDiffTarget({ branch_name: null, base_commit: started }));
+
+      expect(paths(files)).toEqual(["new.txt", "work.txt"]);
+    } finally {
+      rmSync(join(worktree, ".."), { recursive: true, force: true });
+    }
+  });
+
+  test("local main ahead of origin (unpushed commits): unchanged, for a branch from local main and a session on main", async () => {
+    await commitFile(repo.dir, "unpushed.txt", "unpushed\n", "Unpushed on main");
+    await git(repo.dir, ["checkout", "-q", "-b", "feat"]);
+    await commitFile(repo.dir, "feat.txt", "feat\n", "Feature");
+
+    expect(paths(await workspaceOf(repo.dir).getChangedFiles("branch", { branch: "feat" }))).toEqual(["feat.txt"]);
+
+    await git(repo.dir, ["checkout", "-q", "main"]);
+    writeFileSync(join(repo.dir, "uncommitted.txt"), "u\n");
+    expect(paths(await workspaceOf(repo.dir).getChangedFiles("branch"))).toEqual(["uncommitted.txt"]);
+  });
+
+  test("a task without a branch keeps its unpushed commits on local main, whatever origin did since", async () => {
+    const started = await git(repo.dir, ["rev-parse", "main"]);
+    await commitFile(repo.dir, "unpushed.txt", "unpushed\n", "The task's commit on main");
+    await mergeUpstream(repo, ["upstream.txt"]);
+
+    const files = await workspaceOf(repo.dir).getChangedFiles("branch", taskDiffTarget({ branch_name: null, base_commit: started }));
+
+    expect(paths(files)).toEqual(["unpushed.txt"]);
+  });
+
+  test("local main and origin diverged: measured from origin's merge base", async () => {
+    await commitFile(repo.dir, "unpushed.txt", "unpushed\n", "Unpushed on main");
+    await mergeUpstream(repo, ["upstream.txt"]);
+    await git(repo.dir, ["checkout", "-q", "-b", "task/x", "origin/main"]);
+    await git(repo.dir, ["merge", "-q", "--no-edit", "main"]);
+    await commitFile(repo.dir, "work.txt", "work\n", "The session's work");
+
+    expect(paths(await workspaceOf(repo.dir).getChangedFiles("branch", { branch: "task/x" }))).toEqual(["unpushed.txt", "work.txt"]);
+  });
+
+  // With local main and origin diverged, origin's merge base is not later, so this does not hold there (the
+  // diverged test above).
+  /** The diff of the checkout's HEAD, against the local main alone (as before) and now: now has no file
+   * the local measure lacks, and each file it drops changed between the local base and origin's. */
+  async function expectOnlyBaseFilesRemoved() {
+    const localBase = await git(repo.dir, ["merge-base", "main", "HEAD"]);
+    const before = lines(await git(repo.dir, ["diff", "--name-only", localBase]));
+    const fromBase = lines(await git(repo.dir, ["diff", "--name-only", localBase, "origin/main"]));
+    const now = paths(await workspaceOf(repo.dir).getChangedFiles("branch"));
+
+    expect(now.filter((path) => !before.includes(path))).toEqual([]);
+    expect(before.filter((path) => !now.includes(path)).filter((path) => !fromBase.includes(path))).toEqual([]);
+    return { before, now };
+  }
+
+  test("local main behind origin: only removes files that came from the base branch", async () => {
+    await mergeUpstream(repo, ["upstream-1.txt", "upstream-2.txt"]);
+    await git(repo.dir, ["checkout", "-q", "-b", "task/x", "origin/main"]);
+    await commitFile(repo.dir, "upstream-1.txt", "edited by the session\n", "Edit an upstream file");
+    await commitFile(repo.dir, "work.txt", "work\n", "Work");
+
+    const { before, now } = await expectOnlyBaseFilesRemoved();
+
+    expect(before).toEqual(["upstream-1.txt", "upstream-2.txt", "work.txt"]);
+    expect(now).toEqual(["upstream-1.txt", "work.txt"]);
+  });
+
+  test("local main ahead of origin: removes nothing", async () => {
+    await commitFile(repo.dir, "unpushed.txt", "u\n", "Unpushed");
+    await git(repo.dir, ["checkout", "-q", "-b", "feat"]);
+    await commitFile(repo.dir, "work.txt", "work\n", "Work");
+
+    const { before, now } = await expectOnlyBaseFilesRemoved();
+
+    expect(now).toEqual(before);
+  });
+});
+
+describe("getChangedFiles — no remote", () => {
+  const repo = useTestRepo();
+
+  test("measures against the local base branch, as without an upstream", async () => {
+    await git(repo.dir, ["checkout", "-q", "-b", "feat"]);
+    await commitFile(repo.dir, "feat.txt", "feat\n", "Feature");
+    await git(repo.dir, ["checkout", "-q", "main"]);
+    await commitFile(repo.dir, "later.txt", "later\n", "Later on main");
+    await git(repo.dir, ["checkout", "-q", "feat"]);
+
+    expect(paths(await workspaceOf(repo.dir).getChangedFiles("branch", { branch: "feat" }))).toEqual(["feat.txt"]);
+    await git(repo.dir, ["checkout", "-q", "main"]);
+    expect(paths(await workspaceOf(repo.dir).getChangedFiles("branch", { branch: "feat" }))).toEqual(["feat.txt"]);
   });
 });
 

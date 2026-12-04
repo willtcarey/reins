@@ -5,7 +5,9 @@ import { join } from "path";
 import { useTestDb } from "../helpers/test-db.js";
 import { createAppState, type TestAppState } from "../helpers/app-state.js";
 import { connectLoopbackNode, loopbackLink, stopLoopbackNode } from "../helpers/loopback-node.js";
-import { CheckoutNotFoundError, ensureSource } from "../../models/sources.js";
+import { BASE_BRANCH_FETCH_INTERVAL_MS, CheckoutNotFoundError, ensureSource, SourceModel } from "../../models/sources.js";
+import { upsertSource } from "../../node-store.js";
+import { git, mergeUpstream, useTestRepo } from "../helpers/test-repo.js";
 import { NodeNotFoundError } from "../../models/nodes.js";
 import { Models } from "../../models/models.js";
 import { getDb } from "../../app-globals.js";
@@ -58,5 +60,48 @@ describe("ensureSource", () => {
     await expect(ensureSource("nowhere", dir, nodes)).rejects.toThrow(NodeNotFoundError);
     await expect(ensureSource("internal", join(dir, "missing"), nodes)).rejects.toThrow(CheckoutNotFoundError);
     expect(sources()).toEqual([]);
+  });
+});
+
+describe("fetchBaseBranchNowAndThen", () => {
+  let state: TestAppState;
+  const repo = useTestRepo({ withRemote: true });
+
+  useTestDb();
+
+  beforeEach(async () => {
+    state = createAppState();
+    connectLoopbackNode(state);
+    await loopbackLink(state).ready();
+  });
+  afterEach(async () => {
+    await stopLoopbackNode(state);
+    await state.nodes.close();
+  });
+
+  const sourceOf = (dir: string) => new SourceModel(state.nodes, upsertSource("internal", dir));
+  const originMain = () => git(repo.dir, ["rev-parse", "refs/remotes/origin/main"]);
+
+  test("fetches origin's base branch at its first call, then at most once per interval, moving only origin's ref", async () => {
+    const localMain = await git(repo.dir, ["rev-parse", "main"]);
+    const first = await mergeUpstream(repo, ["one.txt"], { fetch: false });
+    const at = Date.now();
+
+    await sourceOf(repo.dir).fetchBaseBranchNowAndThen("main", at);
+    expect(await originMain()).toBe(first);
+
+    const second = await mergeUpstream(repo, ["two.txt"], { fetch: false });
+    await sourceOf(repo.dir).fetchBaseBranchNowAndThen("main", at + BASE_BRANCH_FETCH_INTERVAL_MS - 1);
+    expect(await originMain()).toBe(first);
+
+    await sourceOf(repo.dir).fetchBaseBranchNowAndThen("main", at + BASE_BRANCH_FETCH_INTERVAL_MS);
+    expect(await originMain()).toBe(second);
+    expect(await git(repo.dir, ["rev-parse", "main"])).toBe(localMain);
+  });
+
+  test("a failed fetch (no remote) is skipped quietly", async () => {
+    await git(repo.dir, ["remote", "remove", "origin"]);
+
+    await sourceOf(repo.dir).fetchBaseBranchNowAndThen("main");
   });
 });

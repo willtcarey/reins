@@ -31,13 +31,13 @@ Reins does not make the worktree: make it yourself (`git worktree add ../reins-f
 
 ### Where a task starts
 
-A task remembers where it started: at the first run of one of its sessions, Reins records the branch the session's checkout is on and its commit. What the task changed is measured from that commit: Changes shows the checkout's changes since then, and the sidebar counts them. Reins itself never switches a checkout's branch.
+A task remembers where it started: at the first run of one of its sessions, Reins records the branch the session's checkout is on and its commit. What the task changed is measured from that commit: Changes shows the checkout's changes since then, and the sidebar counts them. When the checkout has since taken in later work from origin's base branch (it was made from `origin/main`, or pulled), the measure starts there instead, so that work is not counted as the task's; the recorded commit stays as it is ([review.md](review.md) *What Changes is measured against*). Reins itself never switches a checkout's branch.
 
 ### Branches
 
 A task has a git branch of its own **only when you ask for one when you create it**. Then, before each run of one of its sessions, Reins puts the session's checkout on the task's branch. It keeps work isolated: tasks in flight in different checkouts do not interfere with each other. A task without a branch of its own runs on whatever its checkout has checked out: two such tasks can share one checkout and one branch. Use that for tasks that are not code, or when you manage branches yourself.
 
-If the checkout does not have the task's branch yet, it is made there: from `origin` if someone pushed it (from another machine, for example), else new from the latest upstream state of the project's base branch (when a remote is available, the local base branch is pulled forward first; for repos without a remote, or when the local branch has diverged, it branches from the local base branch). So a task session moved to another node or directory gets the branch there too. Changes then compares the branch with the base branch.
+If the checkout does not have the task's branch yet, it is made there: from `origin` if someone pushed it (from another machine, for example), else new from the latest upstream state of the project's base branch (when a remote is available, the local base branch is pulled forward first; for repos without a remote, or when the local branch has diverged, it branches from the local base branch). So a task session moved to another node or directory gets the branch there too. Changes then compares the branch with the base branch, or with origin's when the local one is behind it ([review.md](review.md) *What Changes is measured against*).
 
 Creating a task touches no checkout. A branch name made from the title that another task of the project has gets a short suffix. Tasks made before branches became optional keep their branches.
 

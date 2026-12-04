@@ -8,7 +8,7 @@ import { defaultSourceOf } from "../../models/sources.js";
 import { useTestDb } from "../helpers/test-db.js";
 import { makeRequest } from "../helpers/request.js";
 import { createAppState, useLoopbackState } from "../helpers/app-state.js";
-import { useTestRepo, commitFile, git } from "../helpers/test-repo.js";
+import { useTestRepo, commitFile, git, mergeUpstream } from "../helpers/test-repo.js";
 import { buildRouter } from "../../routes/index.js";
 import { createProject } from "../project-fixture.js";
 import { createSession } from "../session-fixture.js";
@@ -142,6 +142,25 @@ describe("diff routes", () => {
       expect(patch.toString("latin1")).toContain("new file mode");
       expect(patch.includes(Buffer.from([0x2b, 0x63, 0x61, 0x66, 0xe9, 0x0a]))).toBe(true);
       expect(await git(repo.dir, ["status", "--porcelain"])).toBe("?? latin1.txt");
+    });
+  });
+
+  describe("with an origin", () => {
+    const remoteRepo = useTestRepo({ withRemote: true });
+
+    test("loading Changes fetches origin's base branch, in the background, which later diffs compare with", async () => {
+      const source = upsertSource(defaultSourceOf(projectId).node_id, remoteRepo.dir);
+      insertSession("fetching", projectId, { agentRuntimeType: "pi", sourceId: source.id });
+      const upstream = await mergeUpstream(remoteRepo, ["upstream.txt"], { fetch: false });
+
+      const res = await router.handle(makeRequest("GET", "/api/sessions/fetching/diff/files?mode=branch"), state);
+
+      expect(res!.status).toBe(200);
+      const deadline = Date.now() + 5000;
+      while (await git(remoteRepo.dir, ["rev-parse", "origin/main"]) !== upstream) {
+        if (Date.now() > deadline) throw new Error("origin/main was not fetched");
+        await Bun.sleep(20);
+      }
     });
   });
 });

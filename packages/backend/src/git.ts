@@ -87,8 +87,11 @@ function phaseName(args: string[], { untracked = false }: CommandOptions = {}): 
   return `git ${args[0]}${untracked ? " (untracked)" : ""}`;
 }
 
+/** A git command that ran and exited non-zero (not a failure to run it, such as an unreachable node). */
+class GitCommandError extends Error {}
+
 function failure(args: string[], exit: SpawnExit): Error {
-  return new Error(`git ${args[0]} failed (exit ${exit.code ?? exit.signal}): ${exit.stderr.trim()}`);
+  return new GitCommandError(`git ${args[0]} failed (exit ${exit.code ?? exit.signal}): ${exit.stderr.trim()}`);
 }
 
 export class Git {
@@ -168,6 +171,14 @@ export class Git {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Update `origin/<baseBranch>` from origin, and nothing else: no local branch, tag or `FETCH_HEAD`.
+   * Rejects when it fails (no remote, no network).
+   */
+  async fetchUpstreamBase(baseBranch: string): Promise<void> {
+    await this.run(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", `+refs/heads/${baseBranch}:refs/remotes/origin/${baseBranch}`]);
   }
 
   /**
@@ -302,12 +313,10 @@ export class Git {
     return this.stream(["diff", ...MACHINE_DIFF_FLAGS, `-U${contextLines}`, baseOrRange], { untracked });
   }
 
-  /**
-   * Return total line additions/removals for a branch vs its base branch.
-   * Uses `git diff --numstat baseBranch...branch` — local only, cheap.
-   */
+  /** Total line additions/removals of a branch since its `diffBase`. Local refs only. */
   async getDiffStats(branch: string, baseBranch: string): Promise<DiffStats> {
-    return this.numstatTotals(["diff", "--numstat", `${baseBranch}...${branch}`]);
+    const start = await this.diffBase(branch, baseBranch);
+    return this.numstatTotals(["diff", "--numstat", start ? `${start}..${branch}` : `${baseBranch}...${branch}`]);
   }
 
   /** Total line additions/removals of the working tree's tracked files since `commit`. */
@@ -379,6 +388,51 @@ export class Git {
   async mergeBase(ref1: string, ref2: string): Promise<string> {
     const sha = await this.run(["merge-base", ref1, ref2]);
     return sha.trim();
+  }
+
+  /**
+   * Where a diff of `ref` with the base branch starts: the later of its merge bases with the local base
+   * branch and with origin's, so a local base branch behind origin does not add what was merged since.
+   * Null when it has neither.
+   */
+  async diffBase(ref: string, baseBranch: string): Promise<string | null> {
+    const [local, upstream] = await Promise.all([
+      this.findMergeBase(ref, baseBranch),
+      this.findMergeBase(ref, this.upstream(baseBranch)),
+    ]);
+    return this.later(upstream, local);
+  }
+
+  /**
+   * Where a diff of the working tree since `baseCommit` (a task without a branch of its own) starts: the
+   * later of `baseCommit` and HEAD's merge base with origin's base branch. Never the local base branch's:
+   * commits on it that are not pushed are the task's work.
+   */
+  async taskBase(baseCommit: string, baseBranch: string): Promise<string> {
+    const upstream = await this.findMergeBase("HEAD", this.upstream(baseBranch));
+    return await this.later(baseCommit, upstream) ?? baseCommit;
+  }
+
+  /** The later of two commits (the one the other is an ancestor of); `preferred` when neither is. A null
+   * one is left out. */
+  private async later(preferred: string | null, other: string | null): Promise<string | null> {
+    if (!preferred || !other || preferred === other) return preferred ?? other;
+    return await this.succeeds(["merge-base", "--is-ancestor", preferred, other]) ? other : preferred;
+  }
+
+  /** `ref`'s merge base with `branch`; null when there is none (no such branch, no common history). */
+  private async findMergeBase(ref: string, branch: string | null): Promise<string | null> {
+    if (!branch) return null;
+    return await this.mergeBase(branch, ref).catch((error: unknown) => {
+      if (error instanceof GitCommandError) return null;
+      throw error;
+    }) || null;
+  }
+
+  /** Origin's `baseBranch` ref. Null for `HEAD` (a session of no project): no branch, though `origin/HEAD`
+   * may exist. */
+  private upstream(baseBranch: string): string | null {
+    return baseBranch === "HEAD" ? null : `refs/remotes/origin/${baseBranch}`;
   }
 
   // ---- Tracking branches -----------------------------------------------------

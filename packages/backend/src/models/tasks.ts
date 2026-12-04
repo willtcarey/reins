@@ -151,8 +151,8 @@ export class ProjectTasks {
   /**
    * List tasks for a project, optionally filtered by status, enriching open ones with diff stats.
    *
-   * A task with a branch of its own is measured against the base branch; one without, by the checkout's
-   * changes since the commit it started on (none before its first run). Each is measured in its own source
+   * A task with a branch of its own is measured from `Git.diffBase`; one without, by the checkout's
+   * changes since `Git.taskBase` of the commit it started on (none before its first run). Each is measured in its own source
    * when it has one, else in the project's default. Per-task errors (e.g. a missing
    * branch) are swallowed: the task is returned with `diffStats: null`.
    */
@@ -171,7 +171,7 @@ export class ProjectTasks {
         const git = task.source_id === null ? this.git : new SourceModel(this.nodes.hub, resolveSource(task.source_id)).git;
         try {
           const diffStats = task.branch_name ? await git.getDiffStats(task.branch_name, this.baseBranch)
-            : task.base_commit ? await git.getDiffStatsSince(task.base_commit)
+            : task.base_commit ? await git.getDiffStatsSince(await git.taskBase(task.base_commit, this.baseBranch))
             : null;
           return { ...task, diffStats };
         } catch {
