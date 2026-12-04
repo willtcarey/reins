@@ -10,7 +10,9 @@
  * checked out, only committed changes are included (no uncommitted/untracked).
  * Without a branch, `base` (a commit: a task without a branch of its own, since
  * it started) diffs the working tree against it. With neither, the endpoints use
- * HEAD and include uncommitted changes.
+ * HEAD and include uncommitted changes. Which commit a diff starts from is
+ * `Workspace`'s (docs/features/review.md *What Changes is measured against*);
+ * `/diff/files` also fetches the base branch now and then.
  */
 
 import type { RouterGroup } from "../router.js";
@@ -46,6 +48,8 @@ export function registerDiffRoutes(router: RouterGroup<SessionRouteContext>) {
    */
   router.get("/diff/files", async (ctx) => {
     const { mode, target } = parseDiffParams(ctx.url);
+    // Not awaited: this diff uses the refs there are, and a later poll the fetched ones.
+    if (ctx.session.projectId !== null) void ctx.session.source.fetchBaseBranchNowAndThen(ctx.session.baseBranch);
 
     const [files, currentBranch] = await Promise.all([
       ctx.session.workspace.getChangedFiles(mode, target),

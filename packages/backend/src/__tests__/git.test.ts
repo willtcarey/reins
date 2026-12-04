@@ -10,6 +10,8 @@ import { join } from "path";
 import {
   createTestRepo,
   commitFile,
+  git,
+  mergeUpstream,
   useTestRepo,
 } from "./helpers/test-repo.js";
 import { localGit } from "./helpers/local-git.js";
@@ -206,6 +208,32 @@ describe("getDiffStats", () => {
     await commitFile(repo.dir, "README.md", "", "clear readme");
     const stats = await localGit(repo.dir).getDiffStats("feat", "main");
     expect(stats.removals).toBeGreaterThan(0);
+  });
+});
+
+describe("getDiffStats and taskBase, with local main behind origin", () => {
+  const repo = useTestRepo({ withRemote: true });
+
+  test("a branch's stats count only its work, not what was merged on origin since the local main", async () => {
+    await mergeUpstream(repo, ["upstream-1.txt", "upstream-2.txt"]);
+    await git(repo.dir, ["branch", "feat", "origin/main"]);
+    await localGit(repo.dir).checkoutBranch("feat");
+    await commitFile(repo.dir, "new.txt", "line1\nline2\n", "add file");
+
+    expect(await localGit(repo.dir).getDiffStats("feat", "main")).toEqual({ additions: 2, removals: 0 });
+  });
+
+  test("taskBase moves a base commit forward to HEAD's merge base with origin's base branch, never back", async () => {
+    const started = await localGit(repo.dir).revParse("HEAD");
+    const upstream = await mergeUpstream(repo, ["upstream.txt"]);
+    expect(await localGit(repo.dir).taskBase(started, "main")).toBe(started);
+
+    await git(repo.dir, ["merge", "-q", "--ff-only", "origin/main"]);
+    expect(await localGit(repo.dir).taskBase(started, "main")).toBe(upstream);
+    // A later base commit (e.g. recorded on an updated branch) stays.
+    await commitFile(repo.dir, "work.txt", "work\n", "work");
+    const later = await localGit(repo.dir).revParse("HEAD");
+    expect(await localGit(repo.dir).taskBase(later, "main")).toBe(later);
   });
 });
 

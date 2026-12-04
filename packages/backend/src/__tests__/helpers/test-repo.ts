@@ -126,3 +126,20 @@ export function useTestRepo(opts?: { withRemote?: boolean }): TestRepoRef {
 
   return ref;
 }
+
+/** Lands `files` on origin's main from another clone, as others' merges would, leaving the local main
+ * behind; fetches them unless `fetch` is false. Returns origin's new main. */
+export async function mergeUpstream(repo: { dir: string; remoteDir: string }, files: string[], { fetch = true } = {}): Promise<string> {
+  const clone = mkdtempSync(join(tmpdir(), "reins-test-clone-"));
+  try {
+    await git(tmpdir(), ["clone", "-q", repo.remoteDir, clone]);
+    await git(clone, ["config", "user.email", "test@test.com"]);
+    await git(clone, ["config", "user.name", "Test"]);
+    for (const file of files) await commitFile(clone, file, `${file}\n`, `Merge ${file}`);
+    await git(clone, ["push", "-q", "origin", "main"]);
+    if (fetch) await git(repo.dir, ["fetch", "-q", "origin"]);
+    return await git(clone, ["rev-parse", "HEAD"]);
+  } finally {
+    rmSync(clone, { recursive: true, force: true });
+  }
+}

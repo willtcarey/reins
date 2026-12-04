@@ -80,26 +80,33 @@ export class Workspace {
     mode: DiffMode,
     { branch, base }: DiffTarget,
   ): Promise<{ baseOrRange: string; untracked: boolean }> {
-    if (!branch && base) return { baseOrRange: mode === "uncommitted" ? "HEAD" : base, untracked: true };
+    if (!branch && base) {
+      if (mode === "uncommitted") return { baseOrRange: "HEAD", untracked: true };
+      return { baseOrRange: await this.git.taskBase(base, this.baseBranch).catch(this.fallBackTo(base)), untracked: true };
+    }
     const ref = branch ?? "HEAD";
     const requestedBranchActive = !branch || branch === await this.git.getCurrentBranch();
 
     // The requested branch is not active, so only committed branch state is
     // visible from this checkout.
     if (!requestedBranchActive) {
-      const baseOrRange = mode === "uncommitted" ? "HEAD..HEAD" : `${this.baseBranch}...${ref}`;
-      return { baseOrRange, untracked: false };
+      if (mode === "uncommitted") return { baseOrRange: "HEAD..HEAD", untracked: false };
+      const start = await this.git.diffBase(ref, this.baseBranch).catch(this.fallBackTo(null));
+      return { baseOrRange: start ? `${start}..${ref}` : `${this.baseBranch}...${ref}`, untracked: false };
     }
 
     const baseOrRange = mode === "uncommitted"
       ? "HEAD"
-      : await this.git.mergeBase(this.baseBranch, "HEAD")
-          .then((sha) => sha || this.baseBranch)
-          .catch((error: unknown) => {
-            if (isNodeUnavailable(error)) throw error;
-            return this.baseBranch;
-          });
+      : await this.git.diffBase("HEAD", this.baseBranch).catch(this.fallBackTo(null)) ?? this.baseBranch;
 
     return { baseOrRange, untracked: true };
+  }
+
+  /** A git failure's stand-in; an unreachable node still rejects. */
+  private fallBackTo<T>(value: T): (error: unknown) => T {
+    return (error) => {
+      if (isNodeUnavailable(error)) throw error;
+      return value;
+    };
   }
 }

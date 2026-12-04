@@ -143,6 +143,11 @@ export function sourceAt(nodeId: string, path: string, nodes: Pick<Nodes, "hub">
 // SourceModel
 // ---------------------------------------------------------------------------
 
+/** How often a checkout's upstream base branch is fetched while its Changes are viewed. */
+export const BASE_BRANCH_FETCH_INTERVAL_MS = 3 * 60_000;
+/** When each checkout (`<node>:<path>`) last started a fetch of its base branch. */
+const baseBranchFetchedAt = new Map<string, number>();
+
 export class SourceModel {
   /** The checkout's git, run on its node. With that node unreachable every command rejects (an
    * `RpcFailure` with code `"unavailable"`, which the router answers 503). */
@@ -190,6 +195,21 @@ export class SourceModel {
   openFile(path: string, ref?: string | null): Promise<WorkspaceFile> {
     // The base branch only matters to diffs.
     return this.workspace("HEAD").openFile(path, ref);
+  }
+
+  /**
+   * Fetches origin's `baseBranch` into `origin/<baseBranch>` (`Git.fetchUpstreamBase`), which diffs compare
+   * with, unless this checkout started one in the last `BASE_BRANCH_FETCH_INTERVAL_MS`. Resolves when it
+   * ends; a failure (no remote, no network, the node offline) is skipped.
+   */
+  async fetchBaseBranchNowAndThen(baseBranch: string, now = Date.now()): Promise<void> {
+    const key = `${this.record.node_id}:${this.path}`;
+    // Counted from the start, so a fetch that hangs holds back the next one only for an interval.
+    if (now - (baseBranchFetchedAt.get(key) ?? -Infinity) < BASE_BRANCH_FETCH_INTERVAL_MS) return;
+    baseBranchFetchedAt.set(key, now);
+    await this.git.fetchUpstreamBase(baseBranch).catch((error: unknown) => {
+      logger.debug(`Fetching origin/${baseBranch} in source ${this.id} failed:`, error instanceof Error ? error.message : error);
+    });
   }
 
   /** Fetch from origin and fast-forward the base branch, in this checkout. */
