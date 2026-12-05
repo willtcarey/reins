@@ -4,7 +4,7 @@
  */
 import type { Nodes } from "./nodes.js";
 import type { NodeBuild, NodeFailure } from "../state.js";
-import { listSourcesOnNode, setNodeName, setNodeRemoved, setNodeRevoked, type NodeRow } from "../node-store.js";
+import { listSourcesOnNode, setNodeMemoryLimit, setNodeName, setNodeRemoved, setNodeRevoked, type NodeRow } from "../node-store.js";
 import { getDb } from "../app-globals.js";
 import { nodeRefusal } from "../errors.js";
 import { sessionRuns } from "../sessions/session-runs.js";
@@ -15,10 +15,10 @@ import { RpcFailure } from "@reins/node-protocol";
 import { NodeHost } from "./node-host.js";
 
 /** A node as the API and browsers see it: whether it is connected now, whether it was paired (it has a
- * key, which the view never carries), its projects' sources on it (Settings shows how many, `reins source
- * list` lists them), and the node bundle it runs, as it announced it to this server (`NodeBuild`; null from
- * source, or when unknown). */
-export interface NodeView { id: string; name: string; connected: boolean; paired: boolean; hostname: string | null; pairedAt: string | null; revokedAt: string | null; sources: NodeSourceView[]; build: NodeBuild | null; failure: NodeFailure | null }
+ * key, which the view never carries), its commands' memory limit (null: the node's default, half its
+ * memory), its projects' sources on it (Settings shows how many, `reins source list` lists them), and the
+ * node bundle it runs, as it announced it to this server (`NodeBuild`; null from source, or when unknown). */
+export interface NodeView { id: string; name: string; connected: boolean; paired: boolean; hostname: string | null; pairedAt: string | null; revokedAt: string | null; memoryLimitBytes: number | null; sources: NodeSourceView[]; build: NodeBuild | null; failure: NodeFailure | null }
 
 /** One of a node's sources in use: a location on it, with the projects whose sessions work there or whose default source it is
  * (the server's sources are the only record of them, ADR-026; they belong to no project, ADR-034). */
@@ -38,6 +38,16 @@ export class InvalidNodeNameError extends Error {
   constructor() {
     super(`A node name must have 1 to ${MAX_NODE_NAME_LENGTH} characters`);
     this.name = "InvalidNodeNameError";
+  }
+}
+
+/** The least memory limit a node's commands may be given: less would stop most commands from starting. */
+export const MIN_NODE_MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
+
+export class InvalidMemoryLimitError extends Error {
+  constructor() {
+    super("A node's memory limit must be a whole number of bytes, at least 256 MB");
+    this.name = "InvalidMemoryLimitError";
   }
 }
 
@@ -85,6 +95,9 @@ export class NodeModel {
    * of the raw Ed25519 key): null for a node never paired. A revoked or removed node keeps its key;
    * `assertMayConnect` refuses it. */
   get publicKey(): string | null { return this.row.publicKey; }
+
+  /** The memory limit of each command and process run on it, in bytes; null: the node's default. */
+  get memoryLimitBytes(): number | null { return this.row.memoryLimitBytes; }
 
   /** Whether the node was removed (`remove`). */
   get removed(): boolean { return this.row.removedAt !== null; }
@@ -139,6 +152,17 @@ export class NodeModel {
     const trimmed = name.trim();
     if (trimmed.length === 0 || trimmed.length > MAX_NODE_NAME_LENGTH) throw new InvalidNodeNameError();
     setNodeName(this.id, trimmed);
+    this.nodes.publish(this.id);
+    return this.nodes.get(this.id).view();
+  }
+
+  /** Sets the memory limit of each command and process run on the node (node-contract.md *Memory limit*),
+   * or with null its default (half its memory). Sent with each call from then on: commands already running
+   * keep theirs. Tells browsers; returns its view. Throws `InvalidMemoryLimitError` and `NodeRemovedError`. */
+  setMemoryLimit(bytes: number | null): NodeView {
+    this.assertNotRemoved();
+    if (bytes !== null && (!Number.isSafeInteger(bytes) || bytes < MIN_NODE_MEMORY_LIMIT_BYTES)) throw new InvalidMemoryLimitError();
+    setNodeMemoryLimit(this.id, bytes);
     this.nodes.publish(this.id);
     return this.nodes.get(this.id).view();
   }

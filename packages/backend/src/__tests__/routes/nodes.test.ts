@@ -65,12 +65,12 @@ describe("node pairing", () => {
 
     expect(paired).toEqual({ status: 201, body: { nodeId: expect.stringMatching(/^[0-9a-f-]{36}$/), name: "Laptop" } });
     const nodeId: string = paired.body.nodeId;
-    expect(pairedNodes()).toEqual([{ id: nodeId, name: "Laptop", public_key: publicKey, hostname: "will-mbp", paired_at: "2026-10-08T12:05:00.000Z", revoked_at: null, removed_at: null }]);
+    expect(pairedNodes()).toEqual([{ id: nodeId, name: "Laptop", public_key: publicKey, hostname: "will-mbp", paired_at: "2026-10-08T12:05:00.000Z", revoked_at: null, removed_at: null, memory_limit_bytes: null }]);
     expect(grants()).toEqual([expect.objectContaining({ consumed_at: "2026-10-08T12:05:00.000Z", node_id: nodeId })]);
     const listed = await (await router.handle(makeRequest("GET", "/api/nodes"), createAppState()))!.json();
     expect(listed).toEqual([
-      { id: SEEDED_NODE_ID, name: "Internal", connected: false, paired: false, hostname: null, pairedAt: null, revokedAt: null, sources: [], build: null, failure: null },
-      { id: nodeId, name: "Laptop", connected: false, paired: true, hostname: "will-mbp", pairedAt: "2026-10-08T12:05:00.000Z", revokedAt: null, sources: [], build: null, failure: null },
+      { id: SEEDED_NODE_ID, name: "Internal", connected: false, paired: false, hostname: null, pairedAt: null, revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null },
+      { id: nodeId, name: "Laptop", connected: false, paired: true, hostname: "will-mbp", pairedAt: "2026-10-08T12:05:00.000Z", revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null },
     ]);
     expect(JSON.stringify(listed)).not.toContain(publicKey);
   });
@@ -327,7 +327,7 @@ describe("PATCH /api/nodes/:nodeId", () => {
 
     const renamed = await router.handle(makeRequest("PATCH", `/api/nodes/${SEEDED_NODE_ID}`, { name: "  beepboop  " }), state);
 
-    const local = { id: SEEDED_NODE_ID, name: "beepboop", connected: false, paired: false, hostname: null, pairedAt: null, revokedAt: null, sources: [], build: null, failure: null };
+    const local = { id: SEEDED_NODE_ID, name: "beepboop", connected: false, paired: false, hostname: null, pairedAt: null, revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null };
     expect(renamed!.status).toBe(200);
     expect(await renamed!.json()).toEqual(local);
     expect(getDb().query("SELECT name FROM nodes WHERE id = ?").get(SEEDED_NODE_ID)).toEqual({ name: "beepboop" });
@@ -343,6 +343,26 @@ describe("PATCH /api/nodes/:nodeId", () => {
     }
     expect((await router.handle(makeRequest("PATCH", "/api/nodes/nowhere", { name: "Box" }), state))!.status).toBe(404);
     expect(getDb().query("SELECT id, name FROM nodes").all()).toEqual([{ id: SEEDED_NODE_ID, name: "Internal" }]);
+    await state.nodes.close();
+  });
+
+  test("sets a node's memory limit for its commands, or back to its default with null, and tells browsers", async () => {
+    const received: Array<{ node?: NodeView }> = [];
+    const state = createAppState({ clients: new Set([{ ws: { send: data => { received.push(JSON.parse(data)); return 0; } } }]) });
+    const patch = async (body: unknown) => {
+      const res = (await router.handle(makeRequest("PATCH", `/api/nodes/${SEEDED_NODE_ID}`, body), state))!;
+      return { status: res.status, body: await res.json() };
+    };
+
+    expect(await patch({ memoryLimitBytes: 4 * 1024 ** 3 })).toMatchObject({ status: 200, body: { name: "Internal", memoryLimitBytes: 4 * 1024 ** 3 } });
+    expect(received.map(message => message.node?.memoryLimitBytes)).toEqual([4 * 1024 ** 3]);
+    expect(await patch({ memoryLimitBytes: null })).toMatchObject({ status: 200, body: { memoryLimitBytes: null } });
+
+    for (const memoryLimitBytes of [1024, 1.5 * 1024 ** 3 + 0.5, -1]) {
+      expect(await patch({ memoryLimitBytes })).toEqual({ status: 400, body: { error: "A node's memory limit must be a whole number of bytes, at least 256 MB" } });
+    }
+    expect((await patch({ memoryLimitBytes: "4G" })).status).toBe(400);
+    expect(getDb().query("SELECT memory_limit_bytes FROM nodes").get()).toEqual({ memory_limit_bytes: null });
     await state.nodes.close();
   });
 });
@@ -401,7 +421,7 @@ describe("node events reach browsers", () => {
     expect(received).toEqual([{
       type: "node_updated",
       pairingCodeId: id,
-      node: { id: nodeId, name: "Laptop", connected: false, paired: true, hostname: "box", pairedAt: "2026-10-08T12:00:00.000Z", revokedAt: null, sources: [], build: null, failure: null },
+      node: { id: nodeId, name: "Laptop", connected: false, paired: true, hostname: "box", pairedAt: "2026-10-08T12:00:00.000Z", revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null },
     }]);
     expect(JSON.stringify(received)).not.toContain(publicKey);
     await state.nodes.close();
@@ -410,7 +430,7 @@ describe("node events reach browsers", () => {
   test("a node connecting and losing its only link updates it in browsers; a link replacing another does not", async () => {
     const { state, received } = withBrowser();
     const first = connectScriptedNode(state, SEEDED_NODE_ID, {}, { redial: false });
-    const local = { id: SEEDED_NODE_ID, name: "Internal", paired: false, hostname: null, pairedAt: null, revokedAt: null, sources: [], build: null, failure: null };
+    const local = { id: SEEDED_NODE_ID, name: "Internal", paired: false, hostname: null, pairedAt: null, revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null };
     let second: ReturnType<typeof connectScriptedNode> | undefined;
     try {
       await first.ready();

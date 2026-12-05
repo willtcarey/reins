@@ -10,8 +10,8 @@ import { setInputHostForTesting, type InputRequest } from "../../../ui/input-dia
 
 const originalLocation = globalThis.location;
 
-const localNode: NodeView = { id: "internal", name: "Internal", connected: true, paired: false, hostname: null, pairedAt: null, revokedAt: null, sources: [], build: null, failure: null };
-const laptop: NodeView = { id: "laptop", name: "Laptop", connected: true, paired: true, hostname: "laptop.local", pairedAt: "2026-10-01T09:00:00.000Z", revokedAt: null, sources: [], build: null, failure: null };
+const localNode: NodeView = { id: "internal", name: "Internal", connected: true, paired: false, hostname: null, pairedAt: null, revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null };
+const laptop: NodeView = { id: "laptop", name: "Laptop", connected: true, paired: true, hostname: "laptop.local", pairedAt: "2026-10-01T09:00:00.000Z", revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null };
 const build = (status: "current" | "outdated" | "updating") => ({ id: "a".repeat(64), status });
 const source = (id: number) => ({ id, path: `/srv/project-${id}`, projects: [{ id, name: `Project ${id}` }] });
 const pairingCode = { id: 7, code: "single-use-code", expiresAt: "2026-10-08T12:10:00.000Z" };
@@ -194,6 +194,42 @@ describe("SettingsNodesSection", () => {
     expect(asked).toEqual([{ heading: "Rename Internal", label: "Name", value: "Internal", required: true, maxLength: 100 }]);
     expect(refusals).toEqual(["Error: A node name must have 1 to 100 characters"]);
     expect(section.store!.nodes.data).toEqual([{ ...localNode, name: "beepboop" }]);
+  });
+
+  test("each node shows its commands' memory limit, half its memory by default", () => {
+    expect(visibleText(sectionListing([localNode]))).toContain("Memory limit: half the machine's memory");
+    expect(visibleText(sectionListing([{ ...localNode, memoryLimitBytes: 15.5 * 1024 ** 3 }]))).toContain("Memory limit: 15.5 GB");
+    expect(visibleText(sectionListing([{ ...localNode, memoryLimitBytes: 512 * 1024 ** 2 }]))).toContain("Memory limit: 0.5 GB");
+  });
+
+  test("Memory limit asks for the GB a command may use, empty for the default, and saves it in bytes; a value not a number stays asked", async () => {
+    const bodies: unknown[] = [];
+    mockFetch((_url, init) => {
+      const body: { memoryLimitBytes: number | null } = JSON.parse(String(init?.body));
+      bodies.push(body);
+      return Response.json({ ...localNode, ...body });
+    });
+    const asked: Omit<InputRequest, "save">[] = [];
+    const refusals: string[] = [];
+    let answer: ((save: InputRequest["save"]) => Promise<void>) | undefined;
+    setInputHostForTesting({ open: async ({ save, ...question }) => { asked.push(question); await answer?.(save); return true; } });
+    const section = sectionListing([localNode]);
+
+    answer = async save => { await save("lots").catch((error: unknown) => refusals.push(String(error))); await save("2.5"); };
+    clickButton(section.render(), "Memory limit");
+    for (let i = 0; i < 20 && bodies.length === 0; i++) await Bun.sleep(1);
+    expect(asked).toEqual([{
+      heading: "Memory limit on Internal", label: "GB a command may use", value: "", placeholder: "Half the machine's memory",
+      hint: "A command or process that uses more is killed. Empty: half the machine's memory.",
+    }]);
+    expect(refusals).toEqual(["Error: Give a number of GB, such as 8"]);
+    expect(bodies).toEqual([{ memoryLimitBytes: 2.5 * 1024 ** 3 }]);
+
+    answer = async save => { await save(""); };
+    clickButton(section.render(), "Memory limit");
+    for (let i = 0; i < 20 && bodies.length === 1; i++) await Bun.sleep(1);
+    expect(asked[1]!.value).toBe("2.5");
+    expect(bodies[1]).toEqual({ memoryLimitBytes: null });
   });
 
 

@@ -243,7 +243,8 @@ const copy = sdkMethod({
 const run = sdkMethod({
   description:
     "Run a bash command on a node. A failing command returns its exit code rather than throwing; one still " +
-    "running after `timeoutMs` is killed and the call fails. For longer work, start a session.\n\n" +
+    "running after `timeoutMs` is killed and the call fails. For longer work, start a session. One that uses more " +
+    "memory than the node's limit is killed: its output ends with a line saying so.\n\n" +
     "  const { exitCode, output } = await reins.nodes.run(\"Mac mini\", \"df -h ~ && uptime\");\n" +
     "  return exitCode === 0 ? output : `failed (${exitCode}): ${output}`;",
   params: [

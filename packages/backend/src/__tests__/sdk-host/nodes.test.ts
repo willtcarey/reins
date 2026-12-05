@@ -5,7 +5,7 @@ import { join, relative } from "node:path";
 import { NodeRejection } from "@reins/node-protocol";
 import { runScript } from "../../tools/execute.js";
 import { getDb } from "../../app-globals.js";
-import { upsertSource, defaultSource } from "../../node-store.js";
+import { upsertSource, defaultSource, setNodeMemoryLimit } from "../../node-store.js";
 import { buildApiObject } from "../../sdk-host/scripts.js";
 import { createProject } from "../project-fixture.js";
 import { createSession } from "../session-fixture.js";
@@ -163,6 +163,24 @@ describe("nodes.readFile, nodes.writeFile, nodes.copy and nodes.run", () => {
       expect(big).toEqual({ ok: false, error: `Cannot read ${join(dir, "big/video.mp4")} on "Mac mini": it has 16777217 bytes, more than a script may hold (16 MiB). To copy it, use reins.nodes.copy("mini", ${JSON.stringify(join(dir, "big/video.mp4"))}, toNode, toPath): it copies a file of any size.` });
     } finally { await stop(); }
   });
+
+  test("a command runs under the memory limit set for its node, and one killed for going over it says so at the end of its output", async () => {
+    const { script, stop } = await twoNodes();
+    try {
+      setNodeMemoryLimit("mini", 150 * 1024 * 1024);
+      // Allocates 10 MB every 20 ms, stopping at 400 MB whatever the limit does.
+      const hog = `'${process.execPath}' -e 'const kept = []; console.log("allocating"); for (let i = 0; i < 40; i++) { kept.push(Buffer.alloc(10 * 1024 * 1024, 1)); await Bun.sleep(20); } console.log("done")'`;
+      const killed = await script(`return await reins.nodes.run("mini", ${JSON.stringify(hog)}, { timeoutMs: 20000 });`);
+      if (!("text" in killed)) throw new Error(`The script failed: ${JSON.stringify(killed)}`);
+      const { exitCode, output }: { exitCode: number; output: string } = JSON.parse(killed.text);
+      expect(exitCode).toBeGreaterThan(128);
+      expect(output).toBe("allocating\nKilled: the command used more than 150 MB of memory (this node's limit, Settings → Nodes)\n");
+
+      // The setting travels with each call and is the node's alone: a command never sees it, nor sets it.
+      expect(await script(`return (await reins.nodes.run("current", "echo \\"[$REINS_MEMORY_LIMIT]\\"", { env: { REINS_MEMORY_LIMIT: "1" } })).output;`))
+        .toEqual({ ok: true, text: "[]\n" });
+    } finally { await stop(); }
+  }, 30_000);
 
   test("a node that is not connected fails at once; an unknown one too, naming the nodes there are", async () => {
     const { script, stop } = await twoNodes();

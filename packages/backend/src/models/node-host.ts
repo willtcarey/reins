@@ -102,6 +102,8 @@ export class NodeHost {
         if (room > 0) { kept.push(value.subarray(0, room)); keptBytes += Math.min(room, value.byteLength); }
       }
       const exit = await exited;
+      // Its own stderr went to stdout: what is left is the node's, a memory kill's message.
+      if (exit.stderr) kept.push(Buffer.from(exit.stderr));
       const exitCode = exit.code ?? 128 + (exit.signal ? (constants.signals[exit.signal as keyof typeof constants.signals] ?? 0) : 0); // eslint-disable-line typescript-eslint/consistent-type-assertions -- a signal's name, as the node reports it
       return { exitCode, output: Buffer.concat(kept).toString("utf8").replace(INVALID_SHELL_OUTPUT, ""), truncated };
     } catch (error) {

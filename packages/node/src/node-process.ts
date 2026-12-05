@@ -17,6 +17,7 @@ import type { BuildUpdate, NodeKey } from "@reins/node-protocol";
 import type { NodeInstall, RunningBundle } from "./install.js";
 import type { Node, NodeReloader } from "./node.js";
 import { startNode } from "./node.js";
+import { MemoryLimits } from "./memory-limit.js";
 import { connectNode, type LinkState, type Transport } from "./node-connection.js";
 import { webSocketTransport } from "./remote-link.js";
 
@@ -71,7 +72,9 @@ export async function runNodeProcess(options: NodeProcessOptions): Promise<NodeE
       void stop({ reason: "reload" });
     },
   };
-  const node: Node = startNode({ dataDir, ...(reload ? { reload } : {}) });
+  const limits = new MemoryLimits({ dataDir });
+  void limits.confinement().then(({ description }) => log(`commands' memory is limited by ${description}`));
+  const node: Node = startNode({ dataDir, limits, ...(reload ? { reload } : {}) });
   onState?.({ state: "connecting" });
   const link = connectNode(node, transport, {
     nodeId, ...(key ? { key } : {}), ...(buildId ? { buildId } : {}),

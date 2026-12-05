@@ -936,6 +936,12 @@ export const MIGRATIONS: Migration[] = [
     "070_automation_sources_as_locations",
     automationSourcesAsLocations,
   ],
+  [
+    // The memory limit of each command and process run on the node, in bytes (node-contract.md *Memory
+    // limit*). Null: the node's default, half its machine's memory.
+    "071_node_memory_limit",
+    "ALTER TABLE nodes ADD COLUMN memory_limit_bytes INTEGER;",
+  ],
 ];
 
 /** Applies those of `migrations` (all of them by default; a test may stop earlier) not applied yet, in order. */

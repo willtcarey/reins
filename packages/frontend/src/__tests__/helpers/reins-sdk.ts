@@ -95,7 +95,7 @@ export function shownNewSession(projectId: number | null, taskId: number | null 
 
 /** A node as `node_updated` carries it. */
 export function testNode(id: string, name: string, connected = true): NodeView {
-  return { id, name, connected, paired: true, hostname: null, pairedAt: null, revokedAt: null, sources: [], build: null, failure: null };
+  return { id, name, connected, paired: true, hostname: null, pairedAt: null, revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null };
 }
 
 /**

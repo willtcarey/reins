@@ -9,15 +9,18 @@
  *
  * Each runs in a process group of its own, so stopping it (stdin closed, SIGTERM, then SIGKILL after a grace
  * period) reaches what it started too: an `npx` or `uvx` wrapper's server. The environment it was given is
- * not kept: values may be secrets.
+ * not kept: values may be secrets. Each is held to the node's memory limit (`memory-limit.ts`): one killed
+ * for its memory says so in its stderr's last line.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import { constants } from "node:os";
 import {
   MAX_NODE_PROCESSES, NodeRejection, outputFrames,
   type OutputChannel, type ProcessAttach, type ProcessAttachResult, type ProcessExit, type ProcessStart, type ProcessStartResult,
   type ProcessStop, type ProcessStopResult, type ProcessWrite,
 } from "@reins/node-protocol";
+import type { MemoryLimits } from "./memory-limit.js";
 import type { OpenStreamSource } from "./node.js";
 import { OutputBuffer } from "./output-buffer.js";
 
@@ -45,6 +48,7 @@ interface Running {
 }
 
 export interface ProcessesOptions {
+  limits: MemoryLimits;
   /** `MAX_NODE_PROCESSES` by default. */
   maxProcesses?: number;
   /** `PROCESS_STOP_GRACE_MS` by default. */
@@ -61,7 +65,7 @@ const groupAlive = (pid: number) => { try { process.kill(-pid, 0); return true; 
 const signalGroup = (pid: number, signal: NodeJS.Signals) => { try { process.kill(-pid, signal); } catch { /* already gone */ } };
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export function createProcesses({ maxProcesses = MAX_NODE_PROCESSES, stopGraceMs = PROCESS_STOP_GRACE_MS, graceMs = PROCESS_GRACE_MS, tailBytes = PROCESS_TAIL_BYTES }: ProcessesOptions = {}) {
+export function createProcesses({ limits, maxProcesses = MAX_NODE_PROCESSES, stopGraceMs = PROCESS_STOP_GRACE_MS, graceMs = PROCESS_GRACE_MS, tailBytes = PROCESS_TAIL_BYTES }: ProcessesOptions) {
   const processes = new Map<string, Running>();
   const stop = (running: Running) => {
     if (running.stopping || running.closed) return;
@@ -87,7 +91,9 @@ export function createProcesses({ maxProcesses = MAX_NODE_PROCESSES, stopGraceMs
       const environment = { ...process.env, ...env };
       const [program, ...args] = argv ?? ["/bin/sh", "-c", command ?? ""];
       if (!program || !Bun.which(program, { cwd, PATH: environment.PATH ?? "" })) throw new NodeRejection("invalid_request", `Program not found: ${program}`);
-      const child = spawn(program, args, { cwd, env: environment, detached: true, stdio: [stdin ? "pipe" : "ignore", "pipe", "pipe"] });
+      const limited = await limits.process([program, ...args], env);
+      const [launcher, ...launched] = limited.argv;
+      const child = spawn(launcher!, launched, { cwd, env: { ...process.env, ...limited.env }, detached: true, stdio: [stdin ? "pipe" : "ignore", "pipe", "pipe"] });
       // A process that closed its stdin makes a write fail (EPIPE): that write's answer says so, and an
       // unhandled error event would end the node.
       child.stdin?.on("error", () => undefined);
@@ -113,6 +119,7 @@ export function createProcesses({ maxProcesses = MAX_NODE_PROCESSES, stopGraceMs
         if (processes.get(processId) === running) processes.delete(processId);
       };
       processes.set(processId, running);
+      limited.watch(running.pid);
       // Bun (1.3.9) reads a child's pipes as fast as they fill, paused or not: what no stream has sent yet is
       // kept whole, so the server's stream buffer, which stops the process, is the bound while one is open.
       const read = (channel: OutputChannel) => (chunk: Buffer) => { for (const frame of outputFrames(channel, chunk)) running.output.add(frame); };
@@ -127,7 +134,11 @@ export function createProcesses({ maxProcesses = MAX_NODE_PROCESSES, stopGraceMs
       child.once("close", (code, signal) => {
         running.closed = true;
         if (!groupAlive(running.pid)) clearTimeout(running.kill);
-        running.output.finish({ code, signal });
+        const exitCode = code ?? (signal ? 128 + constants.signals[signal] : null);
+        void limited.ended(exitCode).then(killed => {
+          if (killed) read("stderr")(Buffer.from(`${killed}\n`));
+          running.output.finish({ code, signal });
+        });
       });
       return { result: { pid: running.pid }, source: running.output.stream(0) };
     },

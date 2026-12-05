@@ -9,6 +9,7 @@ import {
 import { createProcesses } from "./processes.js";
 import { createFiles, partialWrites } from "./files.js";
 import { createPiExec } from "./pi-exec.js";
+import { MemoryLimits } from "./memory-limit.js";
 
 /** A stream's content. In a text stream, text or bytes decoded as UTF-8 (invalid sequences become
  * U+FFFD); in a binary stream, bytes (text is sent as its UTF-8) crossing as base64. Each item is sent as
@@ -105,7 +106,11 @@ export interface NodeOptions {
   maxProcesses?: number;
   /** How long a stopped process has between SIGTERM and SIGKILL: `PROCESS_STOP_GRACE_MS` by default. */
   processStopGraceMs?: number;
-  /** The node's own files, none of them durable: the chunks of `fs.write`s not finished yet. A new
+  /** How its commands and processes are held to their memory limit: a new `MemoryLimits` in `dataDir`
+   * by default. */
+  limits?: MemoryLimits;
+  /** The node's own files, none of them durable: the chunks of `fs.write`s not finished yet and the shell its
+   * commands run in. A new
    * temporary directory by default, which `shutdown` removes (the node process passes `~/.reins` or
    * `REINS_NODE_DATA_DIR`). */
   dataDir?: string;
@@ -117,14 +122,16 @@ export const RELOAD_DRAIN_TIMEOUT_MS = 60_000;
 const PAUSE_POLL_MS = 10;
 
 /** Starts a node. Every call is a new node. Takes no in-process server dependency. */
-export function startNode({ dataDir: givenDataDir, reload: reloader, execGraceMs, execTailBytes, maxProcesses, processStopGraceMs, processGraceMs, processTailBytes }: NodeOptions = {}): Node {
+export function startNode({ dataDir: givenDataDir, reload: reloader, execGraceMs, execTailBytes, maxProcesses, processStopGraceMs, processGraceMs, processTailBytes, limits: givenLimits }: NodeOptions = {}): Node {
   const dataDir = givenDataDir ?? mkdtempSync(join(tmpdir(), "reins-node-"));
   const partials = partialWrites(dataDir);
   // Writes a previous run of the node left unfinished.
   partials.clear();
   const files = createFiles(partials);
-  const host = createPiExec({ graceMs: execGraceMs, tailBytes: execTailBytes });
+  const limits = givenLimits ?? new MemoryLimits({ dataDir });
+  const host = createPiExec({ limits, graceMs: execGraceMs, tailBytes: execTailBytes });
   const processes = createProcesses({
+    limits,
     ...(maxProcesses === undefined ? {} : { maxProcesses }), ...(processStopGraceMs === undefined ? {} : { stopGraceMs: processStopGraceMs }),
     ...(processGraceMs === undefined ? {} : { graceMs: processGraceMs }), ...(processTailBytes === undefined ? {} : { tailBytes: processTailBytes }),
   });
