@@ -167,14 +167,16 @@ describe("InfoCard", () => {
   test("renders a button and emits a primary activation event", () => {
     const card = new InfoCard();
     card.title = "Session";
-    let activated = false;
-    card.addEventListener("info-card-activate", () => { activated = true; });
+    const activations: unknown[] = [];
+    card.addEventListener("info-card-activate", (event) => { activations.push(event.detail); });
 
     const template = card.render();
     const [click] = collectTemplateEventListeners(template, "click");
-    click?.call(card, new Event("click"));
+    click?.call(card, Object.assign(new Event("click"), { altKey: false }));
+    // Option (Alt) held: the owner may open it elsewhere (a session in the modal).
+    click?.call(card, Object.assign(new Event("click"), { altKey: true }));
 
     expect(templateToString(template)).toContain("<button");
-    expect(activated).toBe(true);
+    expect(activations).toEqual([{ altKey: false }, { altKey: true }]);
   });
 });

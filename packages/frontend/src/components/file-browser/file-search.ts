@@ -13,7 +13,7 @@ import { StoreController } from "../../controllers/store-controller.js";
 import type { FileBrowserStore } from "../../models/stores/file-browser-store.js";
 import { panelRightIcon } from "../../ui/icons.js";
 import { fuzzyMatch } from "../../helpers/fuzzy-match.js";
-import { cancelInto, syncTopLayer, TOP_LAYER_OVERLAY } from "../../ui/top-layer.js";
+import { cancelInto, TopLayerController, TOP_LAYER_OVERLAY } from "../../ui/top-layer.js";
 import "../search-palette.js";
 import type { SearchPalette } from "../search-palette.js";
 
@@ -28,16 +28,15 @@ export class FileSearch extends LitElement {
   @query("search-palette") private _palette!: SearchPalette;
 
   private _storeCtrl = new StoreController<FileBrowserStore>(this);
+  private _topLayer = new TopLayerController(this, () => this.store?.searchOpen ?? false);
   private _wasOpen = false;
 
   override willUpdate(changed: Map<string, unknown>) {
     if (changed.has("store")) this._storeCtrl.store = this.store;
-    if (!this.store?.searchOpen) syncTopLayer(this, false);
   }
 
   override updated() {
     const open = this.store?.searchOpen ?? false;
-    syncTopLayer(this, open);
     if (open && !this._wasOpen) {
       void this.updateComplete.then(() => {
         this._palette?.reset();

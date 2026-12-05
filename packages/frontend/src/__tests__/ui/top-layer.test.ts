@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { cancelInto, syncTopLayer } from "../../ui/top-layer.js";
+import type { ReactiveController } from "lit";
+import { cancelInto, TopLayerController } from "../../ui/top-layer.js";
 
 /** A `<dialog>` as the browser shows it: `showModal` puts it on top of the top layer, which `layer` records. */
 function testDialog(layer: string[], name: string) {
@@ -16,26 +17,57 @@ function testDialog(layer: string[], name: string) {
   };
 }
 
-function host(dialog: ReturnType<typeof testDialog> | null): ParentNode {
-  // @ts-expect-error: only what syncTopLayer reads
-  return { querySelector: () => dialog };
+/** An overlay element as the controller sees it: its dialog, whether it is open, and its update cycle. */
+function overlay(dialog: ReturnType<typeof testDialog> | null) {
+  let controller: ReactiveController | null = null;
+  const host = {
+    open: false,
+    querySelector: () => dialog,
+    addController: (added: ReactiveController) => { controller = added; },
+    /** Lit's order: `hostUpdate` before the render (which removes a closed dialog), `hostUpdated` after it. */
+    update(render = () => {}) {
+      controller?.hostUpdate?.();
+      render();
+      controller?.hostUpdated?.();
+    },
+  };
+  // @ts-expect-error: only what the controller uses of its host
+  new TopLayerController(host, () => host.open);
+  return host;
 }
 
 describe("an overlay in the top layer", () => {
   test("is shown above a modal shown before it, such as the modal container, and leaves it when closed", () => {
     const layer = ["workspace-modal"];
-    const launcher = testDialog(layer, "launcher");
+    const launcher = overlay(testDialog(layer, "launcher"));
 
-    syncTopLayer(host(launcher), true);
-    syncTopLayer(host(launcher), true);
+    launcher.open = true;
+    launcher.update();
+    launcher.update();
     expect(layer).toEqual(["workspace-modal", "launcher"]);
 
-    syncTopLayer(host(launcher), false);
+    launcher.open = false;
+    launcher.update();
     expect(layer).toEqual(["workspace-modal"]);
   });
 
+  test("closes its dialog before the render that removes it, so focus goes back", () => {
+    const dialog = testDialog([], "lightbox");
+    const lightbox = overlay(dialog);
+    lightbox.open = true;
+    lightbox.update();
+
+    let openAtRender = true;
+    lightbox.open = false;
+    lightbox.update(() => { openAtRender = dialog.open; });
+
+    expect(openAtRender).toBe(false);
+  });
+
   test("does nothing before its dialog is drawn", () => {
-    expect(() => syncTopLayer(host(null), true)).not.toThrow();
+    const empty = overlay(null);
+    empty.open = true;
+    expect(() => empty.update()).not.toThrow();
   });
 
   test("closes as the overlay would on Escape, not as the browser would", () => {

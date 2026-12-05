@@ -31,8 +31,9 @@ export class InfoCard extends LitElement {
 
   @query("action-menu-presenter") private actionMenuPresenter?: ActionMenuPresenter;
 
-  private handleActivate() {
-    this.dispatchEvent(new CustomEvent("info-card-activate", { bubbles: true, composed: true }));
+  /** `altKey`: Option (Alt) was held, for an owner that opens it elsewhere then (a session in the modal). */
+  private handleActivate(event: MouseEvent) {
+    this.dispatchEvent(new CustomEvent("info-card-activate", { bubbles: true, composed: true, detail: { altKey: event.altKey } }));
   }
 
   private readonly openTouchMenu = (anchor: TouchMenuAnchor) => this.actionMenuPresenter?.openTouch(anchor);
@@ -146,7 +147,7 @@ export class InfoCard extends LitElement {
 
 declare global {
   interface HTMLElementEventMap {
-    "info-card-activate": CustomEvent<void>;
+    "info-card-activate": CustomEvent<{ altKey: boolean }>;
   }
 
   interface HTMLElementTagNameMap {

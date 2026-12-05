@@ -10,7 +10,7 @@ import type { LauncherStore } from "../models/stores/launcher-store.js";
 import type { SearchPalette } from "./search-palette.js";
 import { statusDot } from "../ui/status-dot.js";
 import { showToast } from "../ui/toast.js";
-import { cancelInto, syncTopLayer, TOP_LAYER_OVERLAY } from "../ui/top-layer.js";
+import { cancelInto, TopLayerController, TOP_LAYER_OVERLAY } from "../ui/top-layer.js";
 import "./search-palette.js";
 import "./view-mount.js";
 
@@ -23,6 +23,7 @@ export class Launcher extends LitElement {
   @property({ attribute: false }) store!: LauncherStore;
 
   @state() private _open = false;
+  private _topLayer = new TopLayerController(this, () => this._open);
   @state() private _query = "";
   @state() private _items: LauncherItem[] = [];
 
@@ -42,7 +43,6 @@ export class Launcher extends LitElement {
   }
 
   override willUpdate(changed: Map<string, unknown>) {
-    if (!this._open) syncTopLayer(this, false);
     if (changed.has("store")) {
       this._unsub?.();
       this._unsub = this.store?.subscribe(() => this._refilter()) ?? null;
@@ -50,7 +50,6 @@ export class Launcher extends LitElement {
   }
 
   override updated(changed: Map<string, unknown>) {
-    syncTopLayer(this, this._open);
     if (changed.has("_open") && this._open) {
       this._query = "";
       void this.store?.gather();

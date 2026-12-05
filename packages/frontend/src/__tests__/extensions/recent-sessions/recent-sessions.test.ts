@@ -3,6 +3,7 @@ import type { HttpOutput } from "@reins/sdk";
 import type { RecentSessionsApi } from "@backend/extensions/recent-sessions/api.js";
 import { RecentSection, RecentSessions, registerRecentSessions, rowActions } from "../../../extensions/recent-sessions/recent-sessions.js";
 import { makeSessionListItem } from "../../helpers/fixtures.js";
+import { collectTemplateEventListeners } from "../../helpers/lit-template.js";
 import { mockFetch, restoreFetch } from "../../helpers/mock-fetch.js";
 import { shownSession, testSdk } from "../../helpers/reins-sdk.js";
 
@@ -83,6 +84,21 @@ describe("Recent sessions", () => {
     expect(labels("running")).toEqual(["Open in a modal", "Copy session ID", "Rename", "Archive"]);
     expect(renamed).toEqual(["s1"]);
     expect(modal.view).toEqual({ view: "session", sessionId: "s1" });
+  });
+
+  test("a row opens its session in the main area, or with Option (Alt) held in the modal", () => {
+    const { reins, modal } = testSdk<RecentSessionsApi>({ extension });
+    reins.views.register("session", { pane: { title: () => "Chat", description: () => "", icon: { mount: () => {} }, mount: () => {} } });
+    const section = new RecentSection();
+    const template = Reflect.get(section, "row").call(section, reins, new RecentSessions(reins, 0), row("s1"), null);
+    const [activate] = collectTemplateEventListeners(template, "info-card-activate");
+
+    activate?.(new CustomEvent("info-card-activate", { detail: { altKey: true } }));
+    expect(modal.view).toEqual({ view: "session", sessionId: "s1" });
+
+    // Opened in the main area, it closes the modal over it.
+    activate?.(new CustomEvent("info-card-activate", { detail: { altKey: false } }));
+    expect(modal.view).toBeNull();
   });
 
   test("draws again when the main area's session changes, not when only what else it is about does", () => {

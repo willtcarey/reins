@@ -14,7 +14,7 @@ import "../file-viewer/file-viewer.js";
 import "./file-tree.js";
 import { closeIcon, fileSearchIcon, menuIcon, uploadIcon } from "../../ui/icons.js";
 import { showToast } from "../../ui/toast.js";
-import { cancelInto, syncTopLayer, TOP_LAYER_OVERLAY } from "../../ui/top-layer.js";
+import { cancelInto, TopLayerController, TOP_LAYER_OVERLAY } from "../../ui/top-layer.js";
 
 function isFileInput(target: EventTarget | null): target is HTMLInputElement {
   return target !== null && "files" in target && "value" in target;
@@ -32,6 +32,7 @@ export class FileBrowser extends LitElement {
   @state() private _mobileTreeOpen = false;
 
   private _storeCtrl = new StoreController<FileBrowserStore>(this);
+  private _topLayer = new TopLayerController(this, () => this.store?.browserOpen ?? false);
   private _wasOpen = false;
 
   override connectedCallback() {
@@ -49,11 +50,6 @@ export class FileBrowser extends LitElement {
     const open = this.store?.browserOpen ?? false;
     if (open && !this._wasOpen) this._mobileTreeOpen = false;
     this._wasOpen = open;
-    if (!open) syncTopLayer(this, false);
-  }
-
-  override updated() {
-    syncTopLayer(this, this.store?.browserOpen ?? false);
   }
 
   private close() {

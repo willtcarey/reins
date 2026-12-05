@@ -45,9 +45,10 @@ export class SessionListItem extends LitElement {
   @property({ type: Boolean })
   movable = true;
 
-  private handleClick = (event: Event) => {
+  /** With Option (Alt) held, its session opens in the modal. */
+  private handleClick = (event: CustomEvent<{ altKey: boolean }>) => {
     event.stopPropagation();
-    this.dispatchEvent(selectSessionEvent(this.session.id, this.session.projectId));
+    this.dispatchEvent(selectSessionEvent(this.session.id, this.session.projectId, event.detail.altKey ? "modal" : undefined));
   };
 
   private async act(run: (sessions: Sessions) => Promise<void>) {

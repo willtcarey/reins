@@ -231,7 +231,7 @@ export class RecentSection extends LitElement {
         .primaryLabel=${`Open session: ${name}`}
         .actions=${rowActions(reins, recent, session)}
         .trailing=${session.activity ? html`<span class="flex items-center">${activityDot(session)}</span>` : nothing}
-        @info-card-activate=${() => reins.workspace.open({ view: "session", sessionId: session.id }, { in: "main" })}
+        @info-card-activate=${(event: CustomEvent<{ altKey: boolean }>) => reins.workspace.open({ view: "session", sessionId: session.id }, { in: event.detail.altKey ? "modal" : "main" })}
       ></info-card>
     `;
   }

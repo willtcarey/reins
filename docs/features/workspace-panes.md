@@ -20,7 +20,7 @@ The Inspector's tabs belong to the checkout they were opened on. When you go to 
 
 The **modal** shows a session, or any other view, over the page you are on, without leaving it: for example a worker's session over a coordinator's Desk. Read it, answer it or approve something, then close it, and the page under it is as you left it (its scroll, its drafts).
 
-- **Open a session in the modal** from its row's menu in the sidebar (**Open in a modal**: right-click the row, or long-press it on a touch screen), or from the Launcher with ⌘/Ctrl+Enter or ⌘/Ctrl+click on a session. An extension opens its views there too (a coordinator's Desk opens a worker's session there).
+- **Open a session in the modal** with Option/Alt+click on its row in the sidebar (Recent or a project), from the row's menu (**Open in a modal**: right-click the row, or long-press it on a touch screen), or from the Launcher with ⌘/Ctrl+Enter or ⌘/Ctrl+click on a session. An extension opens its views there too (a coordinator's Desk opens a worker's session there).
 - **One at a time.** Opening another view in the modal shows it in place of the one it shows.
 - **One bar** at the top shows what the view is about (a session's name and its project), its tools (a session's files button and branch), **Open in main**, and a close button. A session shows its Chat only: for its Changes, use **Open in main**.
 - **Close it** with Esc, the close button, a click outside it, or the browser's Back. **Forward** opens it again. When Esc would close something in the modal first (the composer's `/` suggestions), it closes that only.

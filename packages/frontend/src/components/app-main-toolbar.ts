@@ -28,8 +28,6 @@ export class AppMainToolbar extends LitElement {
   @property({ type: Boolean }) isStandalone = false;
   @property({ type: Boolean }) connected = false;
   @property({ type: Boolean, attribute: "show-sidebar-button" }) showSidebarButton = false;
-  /** Leaves out the connection status: the modal's toolbar is over a page that shows it. */
-  @property({ type: Boolean, attribute: "hide-status" }) hideStatus = false;
   /** The main area's tabs; none (or one) while it shows a view alone. */
   @property({ attribute: false }) tabs: readonly MainTab[] = [];
   /** The tab this toolbar is over: on a phone each tab's page has a toolbar, which marks its own. */
@@ -95,9 +93,9 @@ export class AppMainToolbar extends LitElement {
         ` : ""}
         ${this.tabs.length > 1 ? this.renderTabs() : ""}
         ${this.renderViewTools()}
-        ${this.hideStatus ? "" : html`<div class="hidden md:flex items-center gap-1 shrink-0">
+        <div class="hidden md:flex items-center gap-1 shrink-0">
           ${this.connected ? statusDot("success", { label: "Connected" }) : statusDot("danger", { label: "Disconnected" })}
-        </div>`}
+        </div>
         ${this.isStandalone ? html`
           <popover-menu
             triggerClass="px-1.5 py-2 text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/70 rounded-md"

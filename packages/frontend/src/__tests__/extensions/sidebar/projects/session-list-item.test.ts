@@ -48,12 +48,27 @@ describe("SessionListItem", () => {
       if (event instanceof CustomEvent) selected.push(event.detail.sessionId);
     });
     const [activate] = collectTemplateEventListeners(child.render(), "info-card-activate");
-    const event = new Event("info-card-activate", { bubbles: true, composed: true });
+    const event = new CustomEvent("info-card-activate", { bubbles: true, composed: true, detail: { altKey: false } });
 
     activate?.(event);
 
     expect(selected).toEqual(["child-1"]);
     expect(event.cancelBubble).toBe(true);
+  });
+
+  test("asks for its session in the modal when chosen with Option (Alt) held", () => {
+    const item = new SessionListItem();
+    item.session = session(null);
+    const asked: unknown[] = [];
+    item.addEventListener("select-session", (event) => {
+      if (event instanceof CustomEvent) asked.push(event.detail.in);
+    });
+    const [activate] = collectTemplateEventListeners(item.render(), "info-card-activate");
+
+    activate?.(new CustomEvent("info-card-activate", { detail: { altKey: true } }));
+    activate?.(new CustomEvent("info-card-activate", { detail: { altKey: false } }));
+
+    expect(asked).toEqual(["modal", undefined]);
   });
 
   test("opens its session in the modal from its menu, through whoever lists it", async () => {

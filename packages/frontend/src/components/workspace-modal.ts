@@ -8,7 +8,8 @@
 import { LitElement, html, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { customElement, property } from "lit/decorators.js";
-import type { Disposer, PaneContext, Subject, View } from "@reins/sdk";
+import type { PaneContext, Subject, View } from "@reins/sdk";
+import { SubscriptionsController } from "../controllers/subscriptions-controller.js";
 import type { AppStore } from "../models/stores/app-store.js";
 import type { ModalPage, RoutedModal } from "../routing/modal.js";
 import { chevronLeftIcon, closeIcon, expandIcon } from "../ui/icons.js";
@@ -30,21 +31,14 @@ export class WorkspaceModal extends LitElement implements ModalPage {
 
   /** One object, so the views shown are not updated by every render. */
   private context: PaneContext = { container: "modal", subjectChanged: () => void this.followShownView() };
-  private stops: Disposer[] = [];
-
-  override connectedCallback() {
-    super.connectedCallback();
-    this.follow();
-  }
-
-  override disconnectedCallback() {
-    super.disconnectedCallback();
-    this.unfollow();
-  }
-
-  override willUpdate(changed: Map<string, unknown>) {
-    if (this.isConnected && (changed.has("app") || changed.has("modal"))) this.follow();
-  }
+  private rerender = () => this.requestUpdate();
+  private modalSubscriptions = new SubscriptionsController(this, () => this.modal, (modal) => [modal.onShow(this.rerender)]);
+  // A session's name for the heading, the connection, and renderers registered after the view was routed.
+  private appSubscriptions = new SubscriptionsController(this, () => this.app, (app) => [
+    app.subscribe(this.rerender),
+    app.views.subscribe(this.rerender),
+    app.sessionCache.subscribeAll(this.rerender),
+  ]);
 
   protected override updated(): void {
     void this.followShownView();
@@ -63,22 +57,6 @@ export class WorkspaceModal extends LitElement implements ModalPage {
   private async followShownView(): Promise<void> {
     await this.shownMount()?.updateComplete;
     this.modal?.changed();
-  }
-
-  private follow() {
-    this.unfollow();
-    const { app, modal } = this;
-    const update = () => this.requestUpdate();
-    this.stops = [
-      ...(modal ? [modal.onShow(update)] : []),
-      // A session's name for the heading, the connection, and renderers registered after the view was routed.
-      ...(app ? [app.subscribe(update), app.views.subscribe(update), app.sessionCache.subscribeAll(update)] : []),
-    ];
-  }
-
-  private unfollow() {
-    for (const stop of this.stops) stop();
-    this.stops = [];
   }
 
   /** A session's name and project for its views, which are titled by what they show (Chat, Changes); a view's title otherwise. */

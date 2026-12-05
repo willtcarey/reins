@@ -1,7 +1,7 @@
 import { LitElement, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import type { OpenImageViewerDetail } from "./events.js";
-import { cancelInto, syncTopLayer, TOP_LAYER_OVERLAY } from "../ui/top-layer.js";
+import { cancelInto, TopLayerController, TOP_LAYER_OVERLAY } from "../ui/top-layer.js";
 
 export interface FittedImageSizeInput {
   naturalWidth: number;
@@ -52,6 +52,7 @@ export class ImageLightbox extends LitElement {
   }
 
   @state() private isOpen = false;
+  private topLayer = new TopLayerController(this, () => this.isOpen);
   @state() private src = "";
   @state() private alt = "Image preview";
   @state() private imageTitle = "Image preview";
@@ -92,14 +93,6 @@ export class ImageLightbox extends LitElement {
         this.querySelector<HTMLButtonElement>('[data-role="image-lightbox-close"]')?.focus();
       }
     });
-  }
-
-  override willUpdate() {
-    if (!this.isOpen) syncTopLayer(this, false);
-  }
-
-  override updated() {
-    syncTopLayer(this, this.isOpen);
   }
 
   close() {
