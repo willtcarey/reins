@@ -1,7 +1,8 @@
 .local/
 .reins/
 .dev-build/
-node_modules/
+# No trailing slash: task worktrees link node_modules to the main checkout's, and a symlink is not a directory.
+node_modules
 dist/
 tmp/
 .env
