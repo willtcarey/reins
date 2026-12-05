@@ -27,6 +27,10 @@ export const MAX_PATH_CHARS = 65_536;
 export const MAX_FILE_ERROR_CHARS = 2 * MAX_PATH_CHARS;
 export const MAX_EXEC_COMMAND_CHARS = 1024 * 1024;
 export const MAX_EXEC_VIEW_BYTES = 1024 * 1024;
+/** The node's memory limit for a command (`pi.exec`) or process (`process.start`), in bytes: the server's
+ * setting for the node, sent in the call's `env`, where nodes and servers of other releases pass it over.
+ * The node takes it out of the environment the command gets; without it the node uses its default. */
+export const MEMORY_LIMIT_ENV = "REINS_MEMORY_LIMIT";
 /** The directory a call works in: a source's checkout as the server resolves it. The node has no sources:
  * it works in the path it is sent. */
 export const cwd = z.string().min(1).max(4096);

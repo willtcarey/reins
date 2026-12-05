@@ -168,7 +168,8 @@ describe("processes the host keeps for an extension under a key", () => {
     await reload([]);
 
     await until(() => !alive(kept.pid));
-    expect(recorded()).toEqual([]);
+    // Forgotten once its exit came, which may be a moment after its pid is gone.
+    await until(() => recorded().length === 0);
   });
 
   test("processes lists the kept processes and how they ended; stop stops one without a handle and forgets its key", async () => {

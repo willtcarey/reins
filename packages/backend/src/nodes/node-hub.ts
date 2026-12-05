@@ -1,4 +1,4 @@
-import { LOCAL_LINK, NEGOTIATION_FAILED, NODE_REFUSED, RpcFailure, type BuildUpdate, type MethodCallOptions, type MethodInput, type NodeDocs, type nodeMethods } from "@reins/node-protocol";
+import { LOCAL_LINK, MEMORY_LIMIT_ENV, NEGOTIATION_FAILED, NODE_REFUSED, RpcFailure, type BuildUpdate, type MethodCallOptions, type PiExec, type ProcessStart, type MethodInput, type NodeDocs, type nodeMethods } from "@reins/node-protocol";
 import type { AppState, NodeBuild, NodeFailure, NodeHub, NodeSocket, NodeClient, StreamMethod } from "../state.js";
 import { createServerTransport } from "./server-peer.js";
 import { logger } from "../logger.js";
@@ -112,6 +112,19 @@ export function createNodeHub(state: () => AppState, options: NodeHubOptions = {
     models().nodes.publish(nodeId);
     return { buildId: build.buildId, sha256: build.sha256, bunVersion: build.bunVersion };
   };
+  /** A command or process is sent with its node's memory limit (node-contract.md *Memory limit*): the
+   * setting, or none for the node's default, whatever its caller put there. */
+  const withMemoryLimit = (nodeId: string, method: StreamMethod, input: object): object => {
+    const isExec = (_input: object): _input is Omit<PiExec, "streamId"> => method === "pi.exec";
+    const isStart = (_input: object): _input is Omit<ProcessStart, "streamId"> => method === "process.start";
+    if (!isExec(input) && !isStart(input)) return input;
+    const limit = models().nodes.get(nodeId).memoryLimitBytes;
+    const limited = (env: Readonly<Record<string, string>> | undefined) => {
+      const { [MEMORY_LIMIT_ENV]: _given, ...rest } = env ?? {};
+      return limit === null ? rest : { ...rest, [MEMORY_LIMIT_ENV]: String(limit) };
+    };
+    return isExec(input) ? { ...input, options: { ...input.options, env: limited(input.options.env) } } : { ...input, env: limited(input.env) };
+  };
   const nodeClient = (nodeId: string): NodeClient => ({
     id: nodeId,
     get connected() { return !!open(nodeId); },
@@ -121,8 +134,9 @@ export function createNodeHub(state: () => AppState, options: NodeHubOptions = {
     async request(method, input, callOptions) { return linked(nodeId).call(method, input, callOptions); },
     async openStream<M extends StreamMethod>(method: M, input: Omit<MethodInput<(typeof nodeMethods)[M]>, "streamId">, callOptions?: MethodCallOptions) {
       const client = linked(nodeId);
+      const sent = withMemoryLimit(nodeId, method, input);
       // The spread restores exactly the field `input` omits, which a generic `Omit` cannot show.
-      return client.openStream(streamId => client.call(method, { ...input, streamId } as MethodInput<(typeof nodeMethods)[M]>, callOptions)); // eslint-disable-line typescript-eslint/consistent-type-assertions -- see above
+      return client.openStream(streamId => client.call(method, { ...sent, streamId } as MethodInput<(typeof nodeMethods)[M]>, callOptions)); // eslint-disable-line typescript-eslint/consistent-type-assertions -- see above
     },
   });
   const hub: NodeHub = {

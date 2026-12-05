@@ -5,7 +5,7 @@
  * kept current from node messages (`node_updated`, `node_removed`): what the settings page lists, and
  * what names a source's node and reloads its files when the node connects or disconnects (`get`,
  * `subscribe`). It also owns the pairing code just created for a new node and how its pairing is going,
- * renaming and removal (revocation stays in the API, for the planned node detail pages). The code is
+ * renaming, each node's memory limit and removal (revocation stays in the API, for the planned node detail pages). The code is
  * held only until dismissed: the server keeps its hash, so it can never be fetched again.
  */
 
@@ -170,6 +170,18 @@ export class NodesStore {
   async rename(nodeId: string, name: string): Promise<NodesStoreResult> {
     try {
       this._upsert(await api.nodes.rename(nodeId, { name: name.trim() }));
+      return { ok: true };
+    } catch (err: unknown) {
+      return { error: errorMessage(err) };
+    }
+  }
+
+  /** Sets the memory limit of each command and process run on the node, in bytes, or with null its
+   * default (half its machine's memory). */
+  async setMemoryLimit(nodeId: string, memoryLimitBytes: number | null): Promise<NodesStoreResult> {
+    try {
+      this._upsert(await api.nodes.setMemoryLimit(nodeId, { memoryLimitBytes }));
+      this.notify();
       return { ok: true };
     } catch (err: unknown) {
       return { error: errorMessage(err) };

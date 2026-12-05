@@ -13,7 +13,7 @@ import { NODE_CALL_TIMEOUT_MS, NodeCommandError, NodeDirClient, NodeFileError, t
 import { PiNodeEnv } from "../../nodes/pi-node-env.js";
 import { currentAppNode } from "../../session-runtime/build.js";
 import { checkoutResources } from "../../session-runtime/resources.js";
-import { setNodeRemoved } from "../../node-store.js";
+import { setNodeMemoryLimit, setNodeRemoved } from "../../node-store.js";
 import type { NodeClient } from "../../state.js";
 import { createAppState, type TestAppState } from "../helpers/app-state.js";
 import { dialLoopback, SEEDED_NODE_ID, type LoopbackLink } from "../helpers/loopback-node.js";
@@ -214,6 +214,18 @@ test("bash comes to the same results on the node: output, exit codes, a truncate
   expect(spill.split("\n")).toHaveLength(3001);
   expect(results[4]!.error).toBe("Command timed out after 0.01 seconds");
   expect(results[5]!.error).toBe("started\n\n\nCommand aborted");
+});
+
+test("bash over its node's memory limit is killed, and the tool says so after its output", async () => {
+  setNodeMemoryLimit(SEEDED_NODE_ID, 150 * 1024 * 1024);
+  await linkNode();
+  // Allocates 10 MB every 20 ms, stopping at 400 MB whatever the limit does.
+  const hog = `'${process.execPath}' -e 'const kept = []; console.log("allocating"); for (let i = 0; i < 40; i++) { kept.push(Buffer.alloc(10 * 1024 * 1024, 1)); await Bun.sleep(20); } console.log("done")'`;
+
+  expect(await call(piEnv(), "bash", { command: `echo before; ${hog}` })).toEqual({
+    error: "before\nallocating\n\n\nKilled: the command used more than 150 MB of memory (this node's limit, Settings → Nodes)",
+  });
+  expect(await call(piEnv(), "bash", { command: "echo fine" })).toMatchObject({ text: "fine\n" });
 });
 
 /** Runs `command` through `env` and collects its view as Pi's bash tool does. */

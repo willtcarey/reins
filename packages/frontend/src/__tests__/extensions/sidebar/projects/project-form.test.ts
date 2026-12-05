@@ -8,7 +8,7 @@ import { testSdk } from "../../../helpers/reins-sdk.js";
 import { collectTemplateEventListeners, collectTemplateProperties, submitDialog, templateToString } from "../../../helpers/lit-template.js";
 
 const node = (id: string, name: string, connected: boolean): NodeView =>
-  ({ id, name, connected, paired: id !== "internal", hostname: null, pairedAt: null, revokedAt: null, sources: [], build: null, failure: null });
+  ({ id, name, connected, paired: id !== "internal", hostname: null, pairedAt: null, revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null });
 const nodes = [node("internal", "Internal", true), node("desktop", "Desktop", true), node("laptop", "Laptop", false)];
 const projectView = makeProject(7, "App", { default_source_id: 3, defaultSource: { nodeId: "laptop", path: "/srv/app" } });
 const project: Project = { id: 7, name: "App", activity: null, baseBranch: "main", defaultSource: { nodeId: "laptop", path: "/srv/app" } };

@@ -11,9 +11,9 @@ function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
 }
 
-const localNode: NodeView = { id: "internal", name: "Internal", connected: true, paired: false, hostname: null, pairedAt: null, revokedAt: null, sources: [], build: null, failure: null };
-const laptop: NodeView = { id: "laptop", name: "Laptop", connected: false, paired: true, hostname: "laptop.local", pairedAt: "2026-10-01T09:00:00.000Z", revokedAt: null, sources: [], build: null, failure: null };
-const desktop: NodeView = { id: "desktop", name: "Desktop", connected: false, paired: true, hostname: "desktop.local", pairedAt: "2026-10-08T12:05:00.000Z", revokedAt: null, sources: [], build: null, failure: null };
+const localNode: NodeView = { id: "internal", name: "Internal", connected: true, paired: false, hostname: null, pairedAt: null, revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null };
+const laptop: NodeView = { id: "laptop", name: "Laptop", connected: false, paired: true, hostname: "laptop.local", pairedAt: "2026-10-01T09:00:00.000Z", revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null };
+const desktop: NodeView = { id: "desktop", name: "Desktop", connected: false, paired: true, hostname: "desktop.local", pairedAt: "2026-10-08T12:05:00.000Z", revokedAt: null, memoryLimitBytes: null, sources: [], build: null, failure: null };
 const CREATED = { id: 7, code: "single-use-code", expiresAt: "2026-10-08T12:10:00.000Z" };
 
 /** A scheduler the test fires by hand, recording each delay. */
@@ -233,5 +233,28 @@ describe("NodesStore", () => {
 
     expect(result).toEqual({ error: "A node name must have 1 to 100 characters" });
     expect(store.nodes.data).toEqual([localNode, laptop]);
+  });
+
+  test("setMemoryLimit saves the node's limit, or null for its default, and lists the node with it; a refusal reports the server's reason", async () => {
+    const requests: Array<{ url: string; method?: string; body: unknown }> = [];
+    mockFetch((url, init) => {
+      requests.push({ url, method: init?.method, body: init?.body });
+      if (url === "/api/nodes" && !init?.method) return jsonResponse([localNode, laptop]);
+      const { memoryLimitBytes }: { memoryLimitBytes: number | null } = JSON.parse(String(init?.body));
+      if (memoryLimitBytes !== null && memoryLimitBytes < 256 * 1024 * 1024) return jsonResponse({ error: "A node's memory limit must be a whole number of bytes, at least 256 MB" }, 400);
+      return jsonResponse({ ...laptop, memoryLimitBytes });
+    });
+    const store = new NodesStore();
+    await store.load();
+
+    expect(await store.setMemoryLimit("laptop", 8 * 1024 ** 3)).toEqual({ ok: true });
+    expect(requests.at(-1)).toEqual({ url: "/api/nodes/laptop", method: "PATCH", body: JSON.stringify({ memoryLimitBytes: 8 * 1024 ** 3 }) });
+    expect(store.get("laptop")?.memoryLimitBytes).toBe(8 * 1024 ** 3);
+
+    expect(await store.setMemoryLimit("laptop", 1024)).toEqual({ error: "A node's memory limit must be a whole number of bytes, at least 256 MB" });
+    expect(store.get("laptop")?.memoryLimitBytes).toBe(8 * 1024 ** 3);
+
+    expect(await store.setMemoryLimit("laptop", null)).toEqual({ ok: true });
+    expect(store.get("laptop")?.memoryLimitBytes).toBeNull();
   });
 });

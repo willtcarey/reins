@@ -43,10 +43,11 @@ export function listNodePathsForProject(projectId: number | null): NodePaths[] {
 
 /** A node: `publicKey`, `hostname` and `pairedAt` once it redeemed a pairing code (the seeded local node
  * never did), `revokedAt` once it was revoked, `removedAt` once it was removed (its row stays: sessions
- * hang off its sources). */
-export interface NodeRow { id: string; name: string; publicKey: string | null; hostname: string | null; pairedAt: string | null; revokedAt: string | null; removedAt: string | null }
+ * hang off its sources), `memoryLimitBytes` once its commands' memory limit was set (null: the node's
+ * default). */
+export interface NodeRow { id: string; name: string; publicKey: string | null; hostname: string | null; pairedAt: string | null; revokedAt: string | null; removedAt: string | null; memoryLimitBytes: number | null }
 
-const NODE_COLUMNS = "id, name, public_key AS publicKey, hostname, paired_at AS pairedAt, revoked_at AS revokedAt, removed_at AS removedAt";
+const NODE_COLUMNS = "id, name, public_key AS publicKey, hostname, paired_at AS pairedAt, revoked_at AS revokedAt, removed_at AS removedAt, memory_limit_bytes AS memoryLimitBytes";
 
 export function getNode(id: string): NodeRow | null {
   return getDb().query<NodeRow, [string]>(`SELECT ${NODE_COLUMNS} FROM nodes WHERE id = ?`).get(id) ?? null;
@@ -87,6 +88,10 @@ export function insertPairedNode(node: { id: string; name: string; publicKey: st
 
 export function setNodeName(id: string, name: string): void {
   getDb().query("UPDATE nodes SET name = ? WHERE id = ?").run(name, id);
+}
+
+export function setNodeMemoryLimit(id: string, bytes: number | null): void {
+  getDb().query("UPDATE nodes SET memory_limit_bytes = ? WHERE id = ?").run(bytes, id);
 }
 
 /** Marks the node revoked at `at`, unless it already is (the first revocation's time stays). */

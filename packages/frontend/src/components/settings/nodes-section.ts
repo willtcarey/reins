@@ -24,6 +24,13 @@ function sourceCount(node: NodeView): string {
   return count === 1 ? "1 source" : `${count} sources`;
 }
 
+const GB = 1024 ** 3;
+
+/** "Memory limit: 15.5 GB": what each command and process on the node may use before it is killed. */
+function memoryLimit(node: NodeView): string {
+  return `Memory limit: ${node.memoryLimitBytes === null ? "half the machine's memory" : `${Number((node.memoryLimitBytes / GB).toFixed(1))} GB`}`;
+}
+
 /** The one-line command that installs a node on the machine and pairs it with this server using the
  * pairing's code (`/nodes/install`, docs/features/nodes.md). Safe to run again. */
 function pairCommand(pairing: Pairing): string {
@@ -118,6 +125,24 @@ export class SettingsNodesSection extends LitElement {
     });
   }
 
+  private _setMemoryLimit(node: NodeView) {
+    const store = this.store;
+    if (!store) return;
+    void inputDialog({
+      heading: `Memory limit on ${node.name}`,
+      label: "GB a command may use",
+      value: node.memoryLimitBytes === null ? "" : String(Number((node.memoryLimitBytes / GB).toFixed(2))),
+      placeholder: "Half the machine's memory",
+      hint: "A command or process that uses more is killed. Empty: half the machine's memory.",
+      save: async (value) => {
+        const gb = Number(value);
+        if (value !== "" && !(Number.isFinite(gb) && gb > 0)) throw new Error("Give a number of GB, such as 8");
+        const result = await store.setMemoryLimit(node.id, value === "" ? null : Math.round(gb * GB));
+        if ("error" in result) throw new Error(result.error);
+      },
+    });
+  }
+
   private async _copy(text: string, label: string) {
     try {
       await copyTextToClipboard(text);
@@ -157,6 +182,11 @@ export class SettingsNodesSection extends LitElement {
             @click=${() => this._rename(node)}
             title="Change the name this node is shown with"
           >Rename</button>
+          <button
+            class="text-[10px] text-zinc-400 hover:text-zinc-200 cursor-pointer transition-colors"
+            @click=${() => this._setMemoryLimit(node)}
+            title="Change how much memory each command on this node may use"
+          >Memory limit</button>
           ${isRemovable(node)
             ? html`<button
                 class="text-[10px] text-red-400 hover:text-red-300 cursor-pointer transition-colors"
@@ -173,6 +203,10 @@ export class SettingsNodesSection extends LitElement {
         class="pl-4 pb-1.5 text-[11px] text-zinc-500"
         title="Projects' working copies on this node. Add one from a project's settings (Add a source), or create a project on this node."
       >${sourceCount(node)}</p>
+      <p
+        class="pl-4 pb-1.5 -mt-1 text-[11px] text-zinc-500"
+        title="Each command and process on this node (the agent's bash, scripts' commands, MCP servers) is killed when it uses more"
+      >${memoryLimit(node)}</p>
     `;
   }
 

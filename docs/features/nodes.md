@@ -81,6 +81,29 @@ A session's history stays readable, and you can still send it prompts: they are 
 
 A node that was removed in Settings is different: its sessions take no new work until you move them to another node ([settings.md](settings.md) *Nodes*).
 
+## Memory limit
+
+Each command that runs on a node has a memory limit, so a runaway command (a test script that allocates without end, say) is killed before it takes the machine, and the Reins server with it, down. It applies to the agent's `bash` commands, to scripts' commands (`reins.nodes.run`, `reins.nodes.spawn`), to MCP servers that run as processes and to extensions' processes; each command has the limit on its own, with everything it starts. The node itself and the server have none.
+
+The limit is **half the machine's memory** by default (15.5 GB on a machine with 31 GB). Change it for each node in **Settings → Nodes** with **Memory limit** ([settings.md](settings.md) *Nodes*); it applies to the commands started from then on.
+
+A command over the limit is killed, with all its processes:
+
+- The agent's `bash` shows the output so far, then `Killed: the command used more than 15.5 GB of memory (this node's limit, Settings → Nodes)`.
+- A script's `reins.nodes.run` returns an exit code over 128 and its output ends with the same line; a process from `reins.nodes.spawn` (or an MCP server) has it as the last line of its stderr.
+
+How the node holds a command to the limit depends on its machine. The node's log says which, as it starts (`commands' memory is limited by …`):
+
+| Machine | How |
+|---|---|
+| Linux with systemd (most distributions) | Each command runs in a systemd scope of its own (`systemd-run --user --scope`) that may use the limit and no swap. The kernel stops it at the limit, so it can never take the machine's memory. |
+| Linux without systemd (a container, say) | The node measures each command's processes (their resident memory) twice a second and kills them over the limit. |
+| macOS | The same, measuring what `ps` reports as each process's resident memory (RSS). Activity Monitor's *Memory* column shows a little more for some processes. |
+
+On Linux each command is also the first thing the kernel kills when the machine runs out of memory (`oom_score_adj` 1000), before the node or the server.
+
+The measured limits are not exact: a command that allocates very fast can go past the limit for up to half a second before it is killed, and memory that several processes of a command share is counted for each of them.
+
 ## Sources
 
 A node works in whatever directory a session names, a source being a directory on a node where sessions work; it keeps no list of its own, and there is nothing to add. Once the node is connected, use it: add a project with its default source on it, or move a session there with **Move session…**, choosing the node and the directory's path on that machine ([projects.md](projects.md)). The node checks that a directory no session used yet exists. `reins source list` lists the sources in use on each node with the projects using them (not those on removed nodes). **Settings → Nodes** shows how many sources are in use on each node.
