@@ -3,6 +3,7 @@ import type { HttpOutput } from "@reins/sdk";
 import type { RecentSessionsApi } from "@backend/extensions/recent-sessions/api.js";
 import { RecentSection, RecentSessions, registerRecentSessions, rowActions } from "../../../extensions/recent-sessions/recent-sessions.js";
 import { makeSessionListItem } from "../../helpers/fixtures.js";
+import { collectTemplateEventListeners } from "../../helpers/lit-template.js";
 import { mockFetch, restoreFetch } from "../../helpers/mock-fetch.js";
 import { shownSession, testSdk } from "../../helpers/reins-sdk.js";
 
@@ -65,8 +66,9 @@ describe("Recent sessions", () => {
     expect(heard).toBeGreaterThan(heardBefore);
   });
 
-  test("a row's menu copies its ID, marks it read or unread unless it runs, renames it and archives it", () => {
-    const { reins } = testSdk<RecentSessionsApi>({ extension });
+  test("a row's menu opens its session in the modal, copies its ID, marks it read or unread unless it runs, renames it and archives it", () => {
+    const { reins, modal } = testSdk<RecentSessionsApi>({ extension });
+    reins.views.register("session", { pane: { title: () => "Chat", description: () => "", icon: { mount: () => {} }, mount: () => {} } });
     const renamed: string[] = [];
     const sdk = { ...reins, ui: { renameSession: async (sessionId: string) => { renamed.push(sessionId); return true; } } };
     const recent = new RecentSessions(sdk, 0);
@@ -75,11 +77,28 @@ describe("Recent sessions", () => {
     const labels = (activity: RecentSession["activity"]) => actions(activity).map(({ label }) => label);
 
     void actions(null).find(({ label }) => label === "Rename")?.run();
+    void actions(null).find(({ label }) => label === "Open in a modal")?.run();
 
-    expect(labels(null)).toEqual(["Copy session ID", "Mark as unread", "Rename", "Archive"]);
-    expect(labels("unread")).toEqual(["Copy session ID", "Mark as read", "Rename", "Archive"]);
-    expect(labels("running")).toEqual(["Copy session ID", "Rename", "Archive"]);
+    expect(labels(null)).toEqual(["Open in a modal", "Copy session ID", "Mark as unread", "Rename", "Archive"]);
+    expect(labels("unread")).toEqual(["Open in a modal", "Copy session ID", "Mark as read", "Rename", "Archive"]);
+    expect(labels("running")).toEqual(["Open in a modal", "Copy session ID", "Rename", "Archive"]);
     expect(renamed).toEqual(["s1"]);
+    expect(modal.view).toEqual({ view: "session", sessionId: "s1" });
+  });
+
+  test("a row opens its session in the main area, or with Option (Alt) held in the modal", () => {
+    const { reins, modal } = testSdk<RecentSessionsApi>({ extension });
+    reins.views.register("session", { pane: { title: () => "Chat", description: () => "", icon: { mount: () => {} }, mount: () => {} } });
+    const section = new RecentSection();
+    const template = Reflect.get(section, "row").call(section, reins, new RecentSessions(reins, 0), row("s1"), null);
+    const [activate] = collectTemplateEventListeners(template, "info-card-activate");
+
+    activate?.(new CustomEvent("info-card-activate", { detail: { altKey: true } }));
+    expect(modal.view).toEqual({ view: "session", sessionId: "s1" });
+
+    // Opened in the main area, it closes the modal over it.
+    activate?.(new CustomEvent("info-card-activate", { detail: { altKey: false } }));
+    expect(modal.view).toBeNull();
   });
 
   test("draws again when the main area's session changes, not when only what else it is about does", () => {

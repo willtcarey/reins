@@ -162,7 +162,11 @@ export function rowActions(reins: RecentSdk, recent: RecentSessions, session: Re
     }
     await recent.refresh();
   };
-  const list: InfoCardAction[] = [{ label: "Copy session ID", run: () => copySessionId(session.id) }];
+  const list: InfoCardAction[] = [
+    // A look at the session without leaving the page shown, which the modal is over.
+    { label: "Open in a modal", run: () => reins.workspace.open({ view: "session", sessionId: session.id }, { in: "modal" }) },
+    { label: "Copy session ID", run: () => copySessionId(session.id) },
+  ];
   if (session.activity !== "running") {
     const unread = session.activity === "unread";
     list.push({ label: unread ? "Mark as read" : "Mark as unread", run: () => act(() => reins.sessions.setUnread(session.id, !unread)) });
@@ -227,7 +231,7 @@ export class RecentSection extends LitElement {
         .primaryLabel=${`Open session: ${name}`}
         .actions=${rowActions(reins, recent, session)}
         .trailing=${session.activity ? html`<span class="flex items-center">${activityDot(session)}</span>` : nothing}
-        @info-card-activate=${() => reins.workspace.open({ view: "session", sessionId: session.id }, { in: "main" })}
+        @info-card-activate=${(event: CustomEvent<{ altKey: boolean }>) => reins.workspace.open({ view: "session", sessionId: session.id }, { in: event.detail.altKey ? "modal" : "main" })}
       ></info-card>
     `;
   }

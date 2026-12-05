@@ -48,12 +48,38 @@ describe("SessionListItem", () => {
       if (event instanceof CustomEvent) selected.push(event.detail.sessionId);
     });
     const [activate] = collectTemplateEventListeners(child.render(), "info-card-activate");
-    const event = new Event("info-card-activate", { bubbles: true, composed: true });
+    const event = new CustomEvent("info-card-activate", { bubbles: true, composed: true, detail: { altKey: false } });
 
     activate?.(event);
 
     expect(selected).toEqual(["child-1"]);
     expect(event.cancelBubble).toBe(true);
+  });
+
+  test("asks for its session in the modal when chosen with Option (Alt) held", () => {
+    const item = new SessionListItem();
+    item.session = session(null);
+    const asked: unknown[] = [];
+    item.addEventListener("select-session", (event) => {
+      if (event instanceof CustomEvent) asked.push(event.detail.in);
+    });
+    const [activate] = collectTemplateEventListeners(item.render(), "info-card-activate");
+
+    activate?.(new CustomEvent("info-card-activate", { detail: { altKey: true } }));
+    activate?.(new CustomEvent("info-card-activate", { detail: { altKey: false } }));
+
+    expect(asked).toEqual(["modal", undefined]);
+  });
+
+  test("opens its session in the modal from its menu, through whoever lists it", async () => {
+    const item = new SessionListItem();
+    item.session = session(null);
+    const selected: unknown[] = [];
+    item.addEventListener("select-session", (event) => { if (event instanceof CustomEvent) selected.push(event.detail); });
+
+    await infoCardActions(item).find((action) => action.label === "Open in a modal")?.run();
+
+    expect(selected).toEqual([{ sessionId: "session-1", projectId: item.session.projectId, in: "modal" }]);
   });
 
   test("binds the accessible pin to the title line and keeps activity and delegates trailing", () => {
@@ -75,7 +101,7 @@ describe("SessionListItem", () => {
     const item = new SessionListItem();
     item.session = session("unread");
 
-    expect(infoCardActions(item).map((action) => action.label)).toEqual(["Copy session ID", "Move session…"]);
+    expect(infoCardActions(item).map((action) => action.label)).toEqual(["Open in a modal", "Copy session ID", "Move session…"]);
   });
 
   test("marks an unread session read, and a read one unread", async () => {
@@ -103,6 +129,7 @@ describe("SessionListItem", () => {
     item.session = session(null);
 
     expect(infoCardActions(item).map((action) => action.label)).toEqual([
+      "Open in a modal",
       "Copy session ID",
       "Mark as unread",
       "Move session…",
@@ -121,6 +148,7 @@ describe("SessionListItem", () => {
 
     item.session = { ...session(null), pinned: true, archived: true };
     expect(infoCardActions(item).map((action) => action.label)).toEqual([
+      "Open in a modal",
       "Copy session ID",
       "Mark as unread",
       "Move session…",
@@ -167,6 +195,7 @@ describe("SessionListItem", () => {
     item.session = session("running");
 
     expect(infoCardActions(item).map((action) => action.label)).toEqual([
+      "Open in a modal",
       "Copy session ID",
       "Move session…",
       "Rename",

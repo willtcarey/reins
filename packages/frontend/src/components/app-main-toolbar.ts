@@ -34,8 +34,7 @@ export class AppMainToolbar extends LitElement {
   @property({ type: Number }) activeTab = 0;
   /** The title of the view shown, without tabs or a toolbar of its own (a phone's header shows it). */
   @property({ attribute: false }) pageTitle: string | null = null;
-  /** The shown view's own toolbar (`PanePresentation.toolbar`). */
-  /** The shown view's own toolbar; `key`, the view's identity, so a view of another one mounts it anew. */
+  /** The shown view's own toolbar (`PanePresentation.toolbar`); `key`, the view's identity, so a view of another one mounts it anew. */
   @property({ attribute: false }) viewToolbar: { presentation: Mountable; view: View; context: PaneContext; key: string } | null = null;
 
   private renderTabs() {

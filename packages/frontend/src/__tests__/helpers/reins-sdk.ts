@@ -13,6 +13,7 @@ import { ReinsClient } from "@reins/client";
 import type { ContainerId, CurrentView, ExtensionInfo, HttpApi, PaneContext, SessionCreation, Sessions, Source, Subject, View } from "@reins/sdk";
 import { appRouter, mainViewHash, mainViewOf, settingsExtensionHash } from "../../routing/app-router.js";
 import { RoutedMainArea, type MainHistory } from "../../routing/main-area.js";
+import { RoutedModal, type ModalHistory } from "../../routing/modal.js";
 import { CommandRegistry } from "../../sdk-host/commands.js";
 import { DecoratorRegistry } from "../../sdk-host/decorators.js";
 import { LauncherSources } from "../../sdk-host/launcher.js";
@@ -102,7 +103,7 @@ export function testNode(id: string, name: string, connected = true): NodeView {
  * An SDK over the app's parts, as app-shell builds it, for `extension`. Its node list has `source`'s node, "Node",
  * connected when `available` (another node is listed once a `node_updated` names it), and a session of `projectId`
  * is placed on `source`. `opened` records what `workspace.open` reaches the app with, `shownViews` the views it shows
- * in the main area (the app's main area, over a history kept in `mainHistory`), and `sessionCalls` what reaches its sessions (`sessions` replaces their operations).
+ * in the main area (the app's main area, over a history kept in `mainHistory`, which `modal` shares; `modalAbout` says what its view is about), and `sessionCalls` what reaches its sessions (`sessions` replaces their operations).
  * The main area shows `current` until another view is shown there, about nothing.
  * Requests go to `fetch` (`mockFetch`); messages and the connection come from `client` (`fireMessage`, `fireConnection`).
  * Projects, tasks and sessions are the app's over a real `ProjectsStore` (`projectsStore`) and session cache
@@ -146,14 +147,47 @@ export function testSdk<A extends HttpApi = HttpApi>({ source = { nodeId: "node"
   const history: MainHistory = {
     get hash() { return mainHistory.at(-1) ?? ""; },
     go(hash, replace) {
-      if (replace) mainHistory[mainHistory.length - 1] = hash;
-      else if (hash !== history.hash) mainHistory.push(hash);
+      if (replace) {
+        mainHistory[mainHistory.length - 1] = hash;
+        modalEntries[modalEntries.length - 1] = false;
+      } else if (hash !== history.hash) {
+        mainHistory.push(hash);
+        modalEntries.push(false);
+      }
       const view = mainViewOf(appRouter.resolve(hash));
       if (view) shownViews.push(view);
       showMain(view && { view, subject: [] });
+      modal.follow();
     },
   };
   const main = new RoutedMainArea(views, () => ({ current: () => shown, revealMain() {} }), history);
+  /** Which of `mainHistory`'s entries the modal added. */
+  const modalEntries: boolean[] = [false];
+  /** The modal over the same history, about `modalSubject`. */
+  const modalHistory: ModalHistory = {
+    get hash() { return history.hash; },
+    get openedModal() { return modalEntries.at(-1) ?? false; },
+    go(hash, { replace, openedModal }) {
+      if (replace) {
+        mainHistory[mainHistory.length - 1] = hash;
+        modalEntries[modalEntries.length - 1] = openedModal;
+      } else {
+        mainHistory.push(hash);
+        modalEntries.push(openedModal);
+      }
+    },
+    back() {
+      mainHistory.pop();
+      modalEntries.pop();
+    },
+  };
+  let modalSubject: Subject[] = [];
+  const modal = new RoutedModal(views, () => ({ subject: () => modalSubject }), modalHistory);
+  /** Says what the modal's view is about, as its mounted view would, and tells `workspace.onDidChange` listeners. */
+  const modalAbout = (subject: Subject[]) => {
+    modalSubject = subject;
+    modal.changed();
+  };
   /** Shows `view` in the main area, as navigating there would, and tells `workspace.onDidChange` listeners. */
   const showMain = (view: CurrentView | null) => {
     shown = view;
@@ -167,14 +201,14 @@ export function testSdk<A extends HttpApi = HttpApi>({ source = { nodeId: "node"
     projects: new SdkProjects(projectsStore),
     tasks: new SdkTasks(projectsStore),
     nodes: new SdkNodes(projectsStore),
-    containers: { inspector: { open: (view) => opened.push({ view, container: "inspector" }), closeView: (view) => closed.push(view) }, main },
+    containers: { inspector: { open: (view) => opened.push({ view, container: "inspector" }), closeView: (view) => closed.push(view) }, main, modal },
     http: new ReinsClient(),
     socket: client,
     showSettings: (name) => history.go(settingsExtensionHash(name), false),
   };
   const reins = createReinsSdk<A>(extension, host);
   const sdkFor = (other: ExtensionInfo, scope?: string) => createReinsSdk(other, host, { scope });
-  return { client, sessions, projectsStore, files, views, decorators, commands, launcher, settingsPages, sidebar, extensionHost, reins, sdkFor, source, opened, closed, shownViews, mainHistory, sessionCalls, showMain };
+  return { client, sessions, projectsStore, files, views, decorators, commands, launcher, settingsPages, sidebar, extensionHost, reins, sdkFor, source, opened, closed, shownViews, mainHistory, sessionCalls, showMain, modal, modalAbout };
 }
 
 /** An Inspector over views that know the file viewer's `file` view, as the app's do. */

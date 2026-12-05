@@ -230,7 +230,7 @@ function pinKindViews(app: AppStore, sessionId: string): Disposer {
 
 /**
  * Registers the session's Chat and Changes, each over its own session's state in the app, and a session's tabs: those
- * its kind declares. While its Chat is mounted (it always is, a session's first tab), its kind's views are pinned.
+ * its kind declares. While its Chat is mounted in the main area (it always is, a session's first tab), its kind's views are pinned.
  */
 export function registerSessionViews(views: ViewRegistry, app: AppStore): Disposer {
   const diffs = app.diffs;
@@ -281,14 +281,15 @@ export function registerSessionViews(views: ViewRegistry, app: AppStore): Dispos
         description: () => "The session's conversation",
         icon: paneIcon(conversationIcon),
         toolbar,
-        mount(target, view) {
+        mount(target, view, context) {
           const pane = target.ownerDocument.createElement("session-chat-pane");
           pane.setAttribute("class", "block h-full min-h-0 min-w-0");
           pane.app = app;
           const chat = new ChatSession(app, view.sessionId);
           pane.session = chat.store;
           target.append(pane);
-          const unpin = pinKindViews(app, view.sessionId);
+          // The Inspector is beside the main area: a session elsewhere (the modal, over another page) leaves it be.
+          const unpin = context.container === "main" ? pinKindViews(app, view.sessionId) : () => {};
           return {
             // A new open of the session shows its conversation as it is.
             update: () => {},

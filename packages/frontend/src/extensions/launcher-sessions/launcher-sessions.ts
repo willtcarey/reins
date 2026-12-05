@@ -29,6 +29,7 @@ export function registerLauncherSessions(reins: ReinsSdk<LauncherSessionsApi>): 
         detail: shown ? `${project} · ${shown}` : project,
         ...(status ? { status } : {}),
         run: () => reins.workspace.open({ view: "session", sessionId: id }, { in: "main" }),
+        view: { view: "session", sessionId: id },
       };
     });
   });

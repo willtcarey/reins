@@ -189,6 +189,10 @@ describe("AppWorkspace layout selection", () => {
       ctrlKey: { value: false },
     });
     Reflect.get(el, "handleGlobalKeydown")(shortcut);
+    // Under the modal, ⌘P is the modal's.
+    el.covered = true;
+    Reflect.get(el, "handleGlobalKeydown")(shortcut);
+    el.covered = false;
     installRenderableStore(el, { mainView: null });
     Reflect.get(el, "handleGlobalKeydown")(shortcut);
 

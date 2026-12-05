@@ -16,11 +16,13 @@ import { SdkNodes, SdkProjects, SdkTasks } from "../sdk-host/projects.js";
 import { AppClient } from "../models/ws-client.js";
 import { mainViewOf, navigate, openSettings, renderRoutePage, settingsExtensionHash } from "../routing/app-router.js";
 import { RoutedMainArea } from "../routing/main-area.js";
+import { RoutedModal } from "../routing/modal.js";
 import type { Route } from "../routing/router.js";
-import type { Subject, View } from "@reins/sdk";
+import type { CurrentView, Subject, SubjectTypes, View, Workspace } from "@reins/sdk";
 import type { SourceDetail, OpenImageViewerDetail, OpenInBrowserDetail } from "./events.js";
 import type { AppWorkspace } from "./app-workspace.js";
 import type { ImageLightbox } from "./image-lightbox.js";
+import type { WorkspaceModal } from "./workspace-modal.js";
 import { registerNewSessionPage } from "./new-session-page.js";
 import { registerChangesCommand, registerDiffFileTree } from "./changes/diff-file-tree.js";
 import { openFilesOfShownSession } from "../models/open-file-requests.js";
@@ -33,6 +35,7 @@ import "./file-browser/file-browser.js";
 import "./file-browser/file-search.js";
 import "./image-lightbox.js";
 import "./launcher.js";
+import "./workspace-modal.js";
 
 @customElement("app-shell")
 export class AppShell extends LitElement {
@@ -43,6 +46,8 @@ export class AppShell extends LitElement {
   private appStore = new AppStore(new AppClient(), undefined, BUILT_IN_EXTENSION_INFO);
   /** The main area is the workspace routes' page, which knows what the view it shows is about. */
   private mainArea = new RoutedMainArea(this.appStore.views, () => this.workspace);
+  /** The modal container, over any page; its dialog knows what the view it shows is about. */
+  private modal = new RoutedModal(this.appStore.views, () => this.modalElement);
   /** What each extension's SDK is built over. */
   private sdkSessions = new SdkSessions(this.appStore);
   private sdkHost: SdkHost = {
@@ -52,7 +57,19 @@ export class AppShell extends LitElement {
     projects: new SdkProjects(this.appStore.projectsStore),
     tasks: new SdkTasks(this.appStore.projectsStore),
     nodes: new SdkNodes(this.appStore.projectsStore),
-    containers: { inspector: this.appStore.inspector, main: this.mainArea },
+    containers: {
+      // The Inspector is under the modal: a view opened there (a file named in the modal's chat) closes the modal, so
+      // the user sees it beside the page the modal was over.
+      inspector: {
+        open: (view) => {
+          this.modal.close();
+          this.appStore.inspector.open(view);
+        },
+        closeView: (view) => this.appStore.inspector.closeView(view),
+      },
+      main: this.mainArea,
+      modal: this.modal,
+    },
     http: api,
     socket: this.appStore.client,
     showSettings: (extension) => navigate(settingsExtensionHash(extension)),
@@ -78,8 +95,9 @@ export class AppShell extends LitElement {
     sources: this.appStore.launcher,
     commands: this.appStore.commands,
     commandIcon: paneIcon(commandIcon),
+    openInModal: (view) => this.modal.open(view),
     context: async () => {
-      const current = this.mainArea.current();
+      const current = this.modal.current() ?? this.mainArea.current();
       const shown = current?.subject.find((subject): subject is Subject & { type: "session" } => subject.type === "session");
       return { current, session: shown ? await this.sdkSessions.get(shown.id).catch(() => null) : null };
     },
@@ -87,7 +105,10 @@ export class AppShell extends LitElement {
   private unsubscribeStore: (() => void) | null = null;
   private stopNotifications: (() => void) | null = null;
   private routes = new AppRouteController(this, {
-    onRouteChange: (route) => { this.currentRoute = route; },
+    onRouteChange: (route) => {
+      this.currentRoute = route;
+      this.modal.follow();
+    },
   });
 
   @state() private currentRoute: Route = { name: "empty", params: {} };
@@ -96,6 +117,7 @@ export class AppShell extends LitElement {
   /** The workspace routes' page: the main area's view, when it shows one. */
   @query("app-workspace") private workspace!: AppWorkspace | null;
   @query("image-lightbox") private imageLightbox!: ImageLightbox;
+  @query("workspace-modal") private modalElement!: WorkspaceModal | null;
 
   /** Brings the extensions' frontend parts in line with the server's report. Without one, the built-in parts
    * are activated as if all were on, so the app works; the next report turns off what is off. */
@@ -113,14 +135,17 @@ export class AppShell extends LitElement {
   override connectedCallback() {
     // The app's own views follow the main area through the SDK's workspace, as an extension would.
     const { workspace, sessions } = createReinsSdk({ name: "app", label: "Reins" }, this.sdkHost);
+    // The Inspector is beside the main area, so what it shows follows the main area's view, not the modal's.
+    const mainWorkspace = mainAreaWorkspace(workspace, this.mainArea);
     this.disposeSdk = [
+      this.modal.onShow(() => this.requestUpdate()),
       registerSessionViews(this.appStore.views, this.appStore),
       registerNewSessionPage(this.appStore.views, this.appStore),
-      registerDiffFileTree(this.appStore.views, workspace, this.appStore.diffs),
+      registerDiffFileTree(this.appStore.views, mainWorkspace, this.appStore.diffs),
       registerChangesCommand(this.appStore.commands, workspace),
       openFilesOfShownSession(this.appStore.client, workspace, (source, file) => this.fileBrowserStore?.open(source, file)),
       // Before any extension listens: a view an extension opens for the new session in the same change is not closed.
-      closeTabsOnSourceChange(workspace, sessions, this.appStore.inspector),
+      closeTabsOnSourceChange(mainWorkspace, sessions, this.appStore.inspector),
       this.launcherStore.followWorkspace(workspace),
       // Before the extensions load: their first items are then gathered before the Launcher first opens.
       this.launcherStore.followSources(),
@@ -194,7 +219,7 @@ export class AppShell extends LitElement {
   override render() {
     void this.storeVersion;
     const store = this.appStore;
-    const mainContent = renderRoutePage(this.currentRoute, { app: store });
+    const mainContent = renderRoutePage(this.currentRoute, { app: store, covered: this.modal.view != null });
 
     return html`
       <div
@@ -218,6 +243,7 @@ export class AppShell extends LitElement {
         <app-launcher .store=${this.launcherStore}></app-launcher>
         <file-search .store=${this.fileBrowserStore}></file-search>
         <file-browser .store=${this.fileBrowserStore}></file-browser>
+        <workspace-modal .app=${store} .modal=${this.modal}></workspace-modal>
         <image-lightbox></image-lightbox>
       </div>
     `;
@@ -228,6 +254,16 @@ declare global {
   interface HTMLElementTagNameMap {
     "app-shell": AppShell;
   }
+}
+
+/** `workspace` as the main area alone answers it: what the Inspector beside it follows, under any modal. */
+function mainAreaWorkspace(workspace: Workspace, main: RoutedMainArea): Workspace {
+  const currentSubject = <K extends keyof SubjectTypes>(type: K): SubjectTypes[K] | null => {
+    const shown: CurrentView | null = main.current();
+    const found = shown?.subject.find((subject): subject is Subject & { type: K; id: SubjectTypes[K] } => subject.type === type);
+    return found ? found.id : null;
+  };
+  return { ...workspace, current: () => main.current(), currentSubject, onDidChange: (listener) => main.subscribe(listener) };
 }
 
 /** A `<link>` in the page's head for an added extension's scoped stylesheet; resolves once it loaded or failed

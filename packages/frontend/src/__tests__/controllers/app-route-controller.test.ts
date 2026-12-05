@@ -88,4 +88,37 @@ describe("AppRouteController", () => {
     expect(host.requestUpdate).toHaveBeenCalledTimes(2);
     globals.restore();
   });
+
+  test("keeps the main area's route while only the modal changes, so the page under it is not opened again, and remembers the page without the modal", () => {
+    const globals = installRouteGlobals("#/session/s1");
+    const routes: Route[] = [];
+    new AppRouteController(fakeHost(), { onRouteChange: (route) => routes.push(route) }).connect();
+
+    globals.locationState.hash = "#/session/s1?modal=/session/s2";
+    globals.hashChangeListener?.();
+    globals.locationState.hash = "#/session/s1";
+    globals.hashChangeListener?.();
+    // The same URL told again is an open of the page shown.
+    globals.hashChangeListener?.();
+
+    expect(routes).toHaveLength(4);
+    expect(routes[1]).toBe(routes[0]!);
+    expect(routes[2]).toBe(routes[0]!);
+    expect(routes[3]).not.toBe(routes[0]!);
+    expect(routes[3]).toEqual({ name: "session", params: { sessionId: "s1" } });
+    globals.locationState.hash = "#/session/s3?modal=/session/s2";
+    globals.hashChangeListener?.();
+    expect(localStorage.getItem("reins:last-hash")).toBe("#/session/s3");
+    globals.restore();
+  });
+
+  test("restores the last page under a modal its URL names", () => {
+    const globals = installRouteGlobals("#/?modal=/session/s2");
+    localStorage.setItem("reins:last-hash", "#/session/restored");
+
+    new AppRouteController(fakeHost(), {}).connect();
+
+    expect(globals.locationState.hash).toBe("#/session/restored?modal=/session/s2");
+    globals.restore();
+  });
 });

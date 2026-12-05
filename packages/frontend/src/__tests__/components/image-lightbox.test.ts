@@ -33,14 +33,14 @@ describe("computeFittedImageSize", () => {
 });
 
 describe("ImageLightbox", () => {
-  test("renders a fullscreen dialog with zoom controls when opened", () => {
+  test("renders a fullscreen dialog with zoom controls when opened, in the top layer over any modal shown before it", () => {
     const el = new ImageLightbox();
     el.show({ src: "/images/screen.png", alt: "screen", title: "screen.png" });
 
     const output = templateToString(el.render());
 
-    expect(output).toContain('role="dialog"');
-    expect(output).toContain('aria-modal="true"');
+    expect(output).toContain("<dialog");
+    expect(output).toContain('aria-label="Image preview"');
     expect(output).toContain("screen.png");
     expect(output).toContain("Zoom 100%");
     expect(output).toContain("/images/screen.png");

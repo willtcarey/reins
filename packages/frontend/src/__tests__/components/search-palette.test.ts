@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { html } from "lit";
 import { SearchPalette } from "../../components/search-palette.js";
+import { collectTemplateEventListeners } from "../helpers/lit-template.js";
 
 function enter(modifiers: { metaKey?: boolean; ctrlKey?: boolean } = {}): KeyboardEvent {
   const event = new Event("keydown", { cancelable: true });
@@ -10,6 +12,10 @@ function enter(modifiers: { metaKey?: boolean; ctrlKey?: boolean } = {}): Keyboa
   });
   // @ts-expect-error The palette reads only the key and modifier fields defined above.
   return event;
+}
+
+function click(modifiers: { metaKey?: boolean; ctrlKey?: boolean }): Event {
+  return Object.assign(new Event("click"), { metaKey: false, ctrlKey: false, ...modifiers });
 }
 
 describe("SearchPalette", () => {
@@ -28,5 +34,23 @@ describe("SearchPalette", () => {
 
     expect(confirmed).toEqual([0]);
     expect(alternate).toEqual([0, 0]);
+  });
+
+  test("a click confirms its item and a ⌘/Ctrl+click asks for its other action", () => {
+    const palette = new SearchPalette();
+    palette.itemCount = 2;
+    palette.renderItem = (index) => html`Item ${index}`;
+    const confirmed: number[] = [];
+    const alternate: number[] = [];
+    palette.addEventListener("confirm", (event) => { if (event instanceof CustomEvent) confirmed.push(event.detail); });
+    palette.addEventListener("palette-alternate-confirm", (event) => alternate.push(event.detail));
+    const [first, second] = collectTemplateEventListeners(Reflect.get(palette, "renderItems").call(palette), "click");
+
+    first?.(click({}));
+    second?.(click({ metaKey: true }));
+    second?.(click({ ctrlKey: true }));
+
+    expect(confirmed).toEqual([0]);
+    expect(alternate).toEqual([1, 1]);
   });
 });

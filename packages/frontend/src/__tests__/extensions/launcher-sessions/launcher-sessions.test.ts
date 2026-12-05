@@ -60,10 +60,11 @@ test("shows a running session as active and one with unread activity as needing 
   expect(again.map(({ status }) => status)).toEqual(["active", "attention", undefined]);
 });
 
-test("opens the session in the main area", async () => {
+test("opens the session in the main area, and names its view, which the Launcher can open in the modal", async () => {
   const { given, shownViews } = await items([row("s1")]);
 
   await given[0]!.run();
 
   expect(shownViews).toEqual([{ view: "session", sessionId: "s1" }]);
+  expect(given[0]!.view).toEqual({ view: "session", sessionId: "s1" });
 });
