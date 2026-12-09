@@ -334,13 +334,14 @@ export interface ContextUsage {
   readonly measurement: "exact" | "estimated";
 }
 
-/** How a run of a session ended: its status, the text of its final reply (null without one) and, for a run
- * that failed or was cancelled, why. */
+/** How a run of a session ended: its status, the text of its final reply (null without one), for a run
+ * that failed or was cancelled why, and whether it left the session unread (the amber dot). */
 export interface SessionSettlement {
   readonly sessionId: string;
   readonly status: "completed" | "failed" | "cancelled";
   readonly result: string | null;
   readonly error: string | null;
+  readonly unread: boolean;
 }
 
 /** What `Sessions.wait` saw: a run's end (`completed`, `failed`, `cancelled`), a session at rest with no reply

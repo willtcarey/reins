@@ -70,24 +70,25 @@ export async function runSettled(serverProcess: ServerProcess, { sessionId, runI
       logger.error(`Failed to report session ${sessionId} settlement to its parent:`, failure);
     }
   }
+  let unread = false;
   getDb().transaction(() => {
     recordRunSettled(sessionId, { operationId: runId, source, ...outcome });
     if (metadata.model?.provider && metadata.model.modelId) {
       updateSessionMeta(sessionId, { modelProvider: metadata.model.provider, modelId: metadata.model.modelId, thinkingLevel: metadata.thinkingLevel ?? undefined });
     }
-    const activityState = reported || runStartedBeforeTaskClosed(sessionId, runId) ? null : "finished";
-    updateActivityState(sessionId, activityState);
+    unread = !reported && !runStartedBeforeTaskClosed(sessionId, runId);
+    updateActivityState(sessionId, unread ? "finished" : null);
     // A move asked for during the run (the session moving itself) takes effect now: its next run opens there.
     applyPendingMove(sessionId, serverProcess.sessions);
   })();
   notifyUpdated(serverProcess, sessionId);
-  tellSettled(serverProcess, session.source_extension, sessionId, tipId, outcome);
+  tellSettled(serverProcess, session.source_extension, sessionId, tipId, outcome, unread);
 }
 
 /** Tells the current app's `onSettled` hooks how the run ended, with its final reply (on the run's `tipId`
  * branch): Reins' own, and those of the extension that started the session; none during a reload's gap. Never
  * fails the settlement. */
-function tellSettled(serverProcess: ServerProcess, extension: string | null, sessionId: string, tipId: string | null, outcome: RunSettlement): void {
+function tellSettled(serverProcess: ServerProcess, extension: string | null, sessionId: string, tipId: string | null, outcome: RunSettlement, unread: boolean): void {
   const app = serverProcess.app;
   if (!app?.sessionSettled) return;
   try {
@@ -96,7 +97,7 @@ function tellSettled(serverProcess: ServerProcess, extension: string | null, ses
       : outcome.status === "failed"
         ? { status: "failed" as const, result: null, error: outcome.error?.message ?? "Runtime response failed" }
         : { status: "cancelled" as const, result: null, error: outcome.error?.message ?? null };
-    app.sessionSettled({ extension, sessionId, ...ended });
+    app.sessionSettled({ extension, sessionId, unread, ...ended });
   } catch (failure) {
     logger.error(`Failed to tell the onSettled hooks that session ${sessionId}'s run ended:`, failure);
   }

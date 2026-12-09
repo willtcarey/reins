@@ -37,7 +37,7 @@ describe("reins.notifications", () => {
     let reins: ServerSdk | undefined;
     const state = createAppState(undefined, { extensions: [{ name: "nodes", register: sdk => { reins = sdk; return () => {}; } }] });
     const frames: unknown[] = [];
-    state.process.clients.add({ ws: { send(data: string) { frames.push(JSON.parse(data)); return data.length; } }, presence: { deviceId: null, level: "away", url: "/", lastInputAt: 0 } });
+    state.process.clients.add({ ws: { send(data: string) { frames.push(JSON.parse(data)); return data.length; } }, presence: { deviceId: null, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() } });
 
     await reins!.notifications.send({ title: "Node beepboop is offline", tag: "node:beepboop", url: "/#/settings/nodes" });
     expect(await received()).toMatchObject({ tag: "node:beepboop", url: "/#/settings/nodes" });

@@ -62,15 +62,15 @@ export interface UpgradeServer {
 }
 
 /** A browser connection as the process registers it (`server-process.ts`). `presence` is what the page last
- * said of itself (`notifications/presence.ts`), kept here so that it outlives a reload with the socket. */
+ * said of itself (`notifications/audience.ts`), kept here so that it outlives a reload with the socket. */
 export interface WsClient {
   ws: WebSocketLike;
   presence?: BrowserPresence;
 }
 
-/** What a page says of itself over its socket: the notification device it is (null when it has turned none
- * on), whether the user is using it or at its computer, the route it shows, and when the user last gave input
- * there (docs/dev/notifications.md *The in-use rule*). */
+/** What a page last said of itself over its socket: the notification device it is (null when it has turned none
+ * on), whether the user is using it or at its computer, the route it shows, when the user last gave input
+ * there, and when it said so (docs/dev/notifications.md *The in-use rule*). */
 export interface BrowserPresence {
   deviceId: string | null;
   level: PresenceLevel;
@@ -78,6 +78,8 @@ export interface BrowserPresence {
   url: string;
   /** The last input on that page, or on its computer in any app for the desktop app (server time, ms). */
   lastInputAt: number;
+  /** When the report arrived (server time, ms): an old one no longer counts (`PRESENCE_TTL_MS`). */
+  reportedAt: number;
 }
 
 /** `using`: Reins is in front on that page and was used lately. `here`: the user is at that computer in
@@ -229,6 +231,8 @@ export interface SessionSettledNotice {
   status: "completed" | "failed" | "cancelled";
   result: string | null;
   error: string | null;
+  /** The run left the session unread (`activity_state` `finished`). */
+  unread: boolean;
 }
 
 /** What an app calls on a live session runtime, whichever app built it. */

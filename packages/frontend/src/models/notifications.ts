@@ -55,8 +55,9 @@ export interface PageState {
 
 /** With no input for this long, a visible page in focus counts as not in use (the user walked away). */
 export const IDLE_MS = 5 * 60_000;
-/** How often the page looks again, to notice it went idle. */
-export const PRESENCE_TICK_MS = 30_000;
+/** How often the page sends its presence again, changed or not: the server counts a report 30 s old as away
+ * (`PRESENCE_TTL_MS`), so a page that sleeps or is paused stops holding notifications. It notices idle too. */
+export const PRESENCE_TICK_MS = 10_000;
 
 const DEVICE_KEY = "reins:notification-device";
 
@@ -104,7 +105,9 @@ export class NotificationDevice {
   }
 
   start(): void {
+    const resend = setInterval(() => void this.reportPresence({ resend: true }), PRESENCE_TICK_MS);
     this.unsubscribers.push(
+      () => clearInterval(resend),
       this.client.onConnection((connected) => {
         if (!connected) return;
         this.lastSent = "";
@@ -135,16 +138,16 @@ export class NotificationDevice {
     return this.page.visible() && this.page.focused() && this.page.now() - this.lastInput < IDLE_MS;
   }
 
-  /** Tells the server what changed (nothing when nothing did): `using`, Reins is in use here; `here`, the user
-   * is at this computer in another app (only the desktop app can tell); else `away`. */
-  async reportPresence(): Promise<void> {
+  /** Tells the server what changed (nothing when nothing did, unless `resend`): `using`, Reins is in use here;
+   * `here`, the user is at this computer in another app (only the desktop app can tell); else `away`. */
+  async reportPresence({ resend = false } = {}): Promise<void> {
     const report = ++this.reports;
     const systemIdle = await this.platform.systemIdleMs().catch(() => null);
     if (report !== this.reports) return;
     const level: PresenceLevel = this.active() ? "using" : systemIdle !== null && systemIdle < IDLE_MS ? "here" : "away";
     const presence = { deviceId: this.deviceId, level, url: this.page.url() };
     const key = JSON.stringify(presence);
-    if (key === this.lastSent) return;
+    if (key === this.lastSent && !resend) return;
     this.lastSent = key;
     // The last input (here, or in any app of the computer) tells the server which waiting notifications were seen.
     this.client.send({ type: "presence", ...presence, idleMs: systemIdle ?? this.page.now() - this.lastInput });
@@ -341,8 +344,8 @@ export function routedUrl(hash = location.hash): string {
 const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
 /**
- * Follows the page for `device`: input, focus, visibility and route changes report presence, a tick notices it
- * went idle, becoming visible closes what was read elsewhere, and a click on a notification (the service
+ * Follows the page for `device`: input, focus, visibility and route changes report presence (the device resends
+ * it every `PRESENCE_TICK_MS`), becoming visible closes what was read elsewhere, and a click on a notification (the service
  * worker's message, or the Tauri app's `reins:notification-click`) opens its URL (a desktop app click clears its tag too: `clicked`). Returns the removal.
  */
 export function followPage(device: NotificationDevice, open: OpenUrl): () => void {
@@ -370,7 +373,6 @@ export function followPage(device: NotificationDevice, open: OpenUrl): () => voi
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener("reins:notification-click", tauriClick);
   navigator.serviceWorker?.addEventListener("message", workerMessage);
-  const tick = setInterval(report, PRESENCE_TICK_MS);
   device.start();
   report();
   return () => {
@@ -381,7 +383,6 @@ export function followPage(device: NotificationDevice, open: OpenUrl): () => voi
     document.removeEventListener("visibilitychange", visibility);
     window.removeEventListener("reins:notification-click", tauriClick);
     navigator.serviceWorker?.removeEventListener("message", workerMessage);
-    clearInterval(tick);
     device.dispose();
   };
 }

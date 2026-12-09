@@ -123,14 +123,21 @@ export function queueNotification(deviceIds: readonly string[], message: OutboxM
   })();
 }
 
-/** The pending notifications, oldest first; those queued before `dropBefore` (an ISO time) are dropped. */
-export function pendingNotifications(dropBefore: string): PendingNotification[] {
+/** The pending notifications, oldest first; those queued before `dropBefore` (an ISO time) are dropped,
+ * and given as `dropped`. */
+export function pendingNotifications(dropBefore: string): { pending: PendingNotification[]; dropped: PendingNotification[] } {
   const db = getDb();
-  db.query("DELETE FROM notification_outbox WHERE state = 'pending' AND queued_at < ?").run(dropBefore);
-  return db.query<{ device_id: string; message: string; queued_at: string }, []>(
+  const dropped = db.query<OutboxRow, [string]>("DELETE FROM notification_outbox WHERE state = 'pending' AND queued_at < ? RETURNING device_id, message, queued_at")
+    .all(dropBefore).map(toPending);
+  const pending = db.query<OutboxRow, []>(
     "SELECT device_id, message, queued_at FROM notification_outbox WHERE state = 'pending' ORDER BY queued_at, rowid",
-  ).all().map((row): PendingNotification => ({ deviceId: row.device_id, message: JSON.parse(row.message), queuedAt: row.queued_at }));
+  ).all().map(toPending);
+  return { pending, dropped };
 }
+
+interface OutboxRow { device_id: string; message: string; queued_at: string }
+
+const toPending = (row: OutboxRow): PendingNotification => ({ deviceId: row.device_id, message: JSON.parse(row.message), queuedAt: row.queued_at });
 
 /** The device was given its pending notification with this tag (`delivered`), or could not be (dropped: it is
  * not retried). A notification cleared meanwhile stays cleared. */

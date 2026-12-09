@@ -40,7 +40,7 @@ export type InboundMessage =
 /** What the page sends: the heartbeat, and what it says of itself for notifications (docs/dev/notifications.md). */
 export type OutboundMessage =
   | { type: "ping" }
-  | ({ type: "presence"; idleMs: number } & Omit<BrowserPresence, "lastInputAt">);
+  | ({ type: "presence"; idleMs: number } & Omit<BrowserPresence, "lastInputAt" | "reportedAt">);
 
 export type InboundMessageKind = InboundMessage["type"];
 export type InboundMessageOf<K extends InboundMessageKind> = Extract<InboundMessage, { type: K }>;

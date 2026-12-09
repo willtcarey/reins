@@ -30,7 +30,8 @@ function parsePresence(cmd: Record<string, unknown>): BrowserPresence | null {
   if (typeof url !== "string" || url.length > 500 || (url !== "/" && !url.startsWith("/#/"))) return null;
   if (typeof idleMs !== "number" || !Number.isFinite(idleMs) || idleMs < 0) return null;
   // The page's clock may differ from the server's: its idle time, not its time, is sent.
-  return { deviceId, level: cmd.level, url, lastInputAt: Date.now() - idleMs };
+  const now = Date.now();
+  return { deviceId, level: cmd.level, url, lastInputAt: now - idleMs, reportedAt: now };
 }
 
 /** A message from browser socket `ws`, which the process registered among `browsers`. */

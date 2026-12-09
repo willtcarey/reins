@@ -35,13 +35,15 @@ describe("handleWsMessage", () => {
     expect(socket.messages()).toEqual([{ type: "error", error: "Unknown command: prompt" }]);
   });
 
-  test("keeps the page's presence on its browser, each message replacing the last; a malformed one is refused and forgets it", () => {
+  test("keeps the page's presence on its browser, with when it arrived, each message replacing the last; a malformed one is refused and forgets it", () => {
     const socket = createMockWs();
     const before = Date.now();
     handleWsMessage(socket.browsers, socket.ws, JSON.stringify({ type: "presence", deviceId: "d1", level: "here", url: "/#/settings/nodes", idleMs: 60_000 }));
-    expect(socket.client.presence).toEqual({ deviceId: "d1", level: "here", url: "/#/settings/nodes", lastInputAt: expect.any(Number) });
-    expect(socket.client.presence!.lastInputAt).toBeGreaterThanOrEqual(before - 60_000);
-    expect(socket.client.presence!.lastInputAt).toBeLessThanOrEqual(Date.now() - 60_000);
+    expect(socket.client.presence).toEqual({ deviceId: "d1", level: "here", url: "/#/settings/nodes", lastInputAt: expect.any(Number), reportedAt: expect.any(Number) });
+    const { lastInputAt, reportedAt } = socket.client.presence!;
+    expect(reportedAt).toBeGreaterThanOrEqual(before);
+    expect(reportedAt).toBeLessThanOrEqual(Date.now());
+    expect(lastInputAt).toBe(reportedAt - 60_000);
     handleWsMessage(socket.browsers, socket.ws, JSON.stringify({ type: "presence", deviceId: null, level: "away", url: "/", idleMs: 0 }));
     expect(socket.client.presence).toMatchObject({ deviceId: null, level: "away", url: "/" });
 
