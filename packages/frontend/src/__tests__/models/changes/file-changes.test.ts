@@ -34,7 +34,9 @@ describe("parseFileChanges", () => {
       removals: 1,
       occurrence: 0,
     });
-    expect(result.changes[0]?.cacheKey).toBe("project-7-v3:rename-changed:src%2Fold.ts:src%2Fnew.ts:0");
+    expect(result.changes[0]?.cacheKey).toBe(
+      `project-7-v3:rename-changed:src%2Fold.ts:src%2Fnew.ts:0:${result.changes[0]?.contentKey}`,
+    );
     expect(result.changes[0]?.fileDiff.cacheKey).toBe(result.changes[0]?.cacheKey);
     expect(result.changes[0]?.filePatch).toStartWith("diff --git a/src/old.ts b/src/new.ts");
     expect(result.changes[0]?.filePatch).not.toContain("diff --git a/README.md");
@@ -62,6 +64,16 @@ Binary files /dev/null and b/image.png differ
     expect(first.contentKey.length).toBeLessThan(64);
     expect(sameContent.contentKey).toBe(first.contentKey);
     expect(changedContent.contentKey).not.toBe(first.contentKey);
+  });
+
+  // Pierre's worker pool caches renders by cache key for the page's life, and the store's version restarts
+  // when the Changes panel remounts: a key must never name two different diffs.
+  test("gives changed content a new cache key under the same prefix", () => {
+    const first = parseFileChanges(PATCH, "session-1-v1").changes[0]!;
+    const changed = parseFileChanges(PATCH.replace("+new", "+updated"), "session-1-v1").changes[0]!;
+
+    expect(changed.cacheKey).not.toBe(first.cacheKey);
+    expect(changed.fileDiff.cacheKey).toBe(changed.cacheKey);
   });
 
   test("uses occurrence to keep duplicate records unique and reports malformed patches", () => {

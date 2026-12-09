@@ -71,7 +71,9 @@ export function parseFileChanges(
           { fileDiff: parsedFileDiff, filePatch },
           (key, value) => key === "cacheKey" ? undefined : value,
         ));
-        const cacheKey = `${cacheKeyPrefix}:${identity}`;
+        // Pierre's worker pool caches renders by this key for the page's life, while the prefix's version
+        // restarts when the Changes panel remounts: the content keeps a key from naming an older diff.
+        const cacheKey = `${cacheKeyPrefix}:${identity}:${contentKey}`;
         const fileDiff = { ...parsedFileDiff, cacheKey };
         const additions = fileDiff.hunks.reduce((total, hunk) => total + hunk.additionLines, 0);
         const removals = fileDiff.hunks.reduce((total, hunk) => total + hunk.deletionLines, 0);
