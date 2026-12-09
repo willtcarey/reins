@@ -8,10 +8,10 @@ import { randomUUID } from "crypto";
 import { firstMessage, getSession } from "../session-store.js";
 import { getSetting } from "../settings-store.js";
 import { logger } from "../logger.js";
-import type { BrowserPresence, ServerProcess } from "../state.js";
+import type { BrowserPresence, PresenceLevel, ServerProcess } from "../state.js";
 import { createBroadcast } from "../models/broadcast.js";
 import { clearTags, getDevice, listDevices, pendingNotifications, queueNotification, settleNotification, takeClearedTags, urlTags, updateDevice, vapidKeys, type DeviceTarget, type OutboxMessage, type PendingNotification } from "./notification-store.js";
-import { audience, inUse, lastInput } from "./audience.js";
+import { audience, currentPresences, inUse, lastInput, presenceExpiry, stale } from "./audience.js";
 import { sendWebPush } from "./web-push.js";
 import { DeviceNotFoundError, NotificationDevices } from "./devices.js";
 import { sessionUrl } from "../app-urls.js";
@@ -23,6 +23,17 @@ export interface DeviceNotification extends OutboxMessage {
   clear: string[];
 }
 
+
+/** An open page's last report, as `/api/health` shows it: `level` is how it counts now (a stale report is
+ * `away`), `reported` what the page said. */
+export interface PageReport {
+  device: string | null;
+  level: PresenceLevel;
+  reported: PresenceLevel;
+  url: string;
+  reportedAgoMs: number;
+  idleMs: number;
+}
 
 export const MAX_TITLE = 200;
 export const MAX_BODY = 1000;
@@ -52,6 +63,17 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
   return track(run);
 }
 
+
+/** A notification in the log: its title, short, and tag. */
+function described({ title, tag }: OutboxMessage): string {
+  return `${JSON.stringify(excerpt(title, 60))} (${tag})`;
+}
+
+function byTag(rows: readonly PendingNotification[]): PendingNotification[][] {
+  const tags = new Map<string, PendingNotification[]>();
+  for (const each of rows) tags.set(each.message.tag, [...tags.get(each.message.tag) ?? [], each]);
+  return [...tags.values()];
+}
 
 function excerpt(text: string | null | undefined, max: number): string | null {
   const flat = text?.replace(/\s+/g, " ").trim();
@@ -90,14 +112,19 @@ export class Notifications {
   }
 
   private sendMessage(message: OutboxMessage): Promise<NotificationResult> {
-    if (inUse(this.presences())) return Promise.resolve({ delivered: 0, skipped: "in-use", held: false });
+    if (inUse(this.presences())) {
+      logger.info(`Notifications: skipped ${described(message)}, Reins in use: ${this.describePages()}`);
+      return Promise.resolve({ delivered: 0, skipped: "in-use", held: false });
+    }
     return inTurn(async () => {
       queueNotification(listDevices().filter(device => device.enabled && device.subscribed).map(device => device.id), message);
       const { delivered, waiting } = await this.flushOutbox();
+      const held = waiting.filter(each => each.message.tag === message.tag);
+      if (held.length > 0) logger.info(`Notifications: holding ${described(message)} for ${this.deviceNames(held)}: ${this.describePages()}`);
       return {
         delivered: delivered.filter(each => each.message.tag === message.tag).length,
         skipped: null,
-        held: waiting.some(each => each.message.tag === message.tag),
+        held: held.length > 0,
       };
     });
   }
@@ -115,21 +142,33 @@ export class Notifications {
     const expired = Date.now() - PUSH_TTL_SECONDS * 1000;
     const dropBefore = new Date(Math.max(expired, lastInput(presences) ?? expired)).toISOString();
     const devices = new Map(listDevices().map(device => [device.id, device]));
+    const outbox = pendingNotifications(dropBefore);
+    for (const rows of byTag(outbox.dropped)) {
+      const reason = rows[0]!.queuedAt < new Date(expired).toISOString() ? "older than 24 h" : "seen, input at a computer since it came";
+      logger.info(`Notifications: dropped ${described(rows[0]!.message)} for ${this.deviceNames(rows, devices)}: ${reason}`);
+    }
     const delivered: PendingNotification[] = [];
+    const missed: PendingNotification[] = [];
     const waiting: PendingNotification[] = [];
     const tries: Promise<void>[] = [];
-    for (const each of pendingNotifications(dropBefore)) {
+    for (const each of outbox.pending) {
       const device = devices.get(each.deviceId);
       if (!device?.enabled || !device.subscribed) settleNotification(each.deviceId, each.message.tag, false);
       else if (audience(presences, device.id) === "later") waiting.push(each);
       else {
         tries.push(this.deliver(device, each.message).then(given => {
           settleNotification(device.id, each.message.tag, given);
-          if (given) delivered.push(each);
+          (given ? delivered : missed).push(each);
         }));
       }
     }
     await Promise.all(tries);
+    for (const rows of byTag([...delivered, ...missed])) {
+      const given = rows.filter(each => delivered.includes(each));
+      const notGiven = rows.filter(each => missed.includes(each));
+      const to = [given.length > 0 ? `given to ${this.deviceNames(given, devices)}` : "", notGiven.length > 0 ? `not given to ${this.deviceNames(notGiven, devices)}` : ""];
+      logger.info(`Notifications: ${described(rows[0]!.message)} ${to.filter(Boolean).join("; ")}`);
+    }
     return { delivered, waiting };
   }
 
@@ -217,8 +256,47 @@ export class Notifications {
     return device.kind === "tauri" ? this.deliverToSockets(device, notification) : await this.push(device, notification);
   }
 
+  /** The pages' reports as they count now: a stale one as `away`. */
   private presences(): BrowserPresence[] {
+    return currentPresences(this.reports(), Date.now());
+  }
+
+  private reports(): BrowserPresence[] {
     return [...this.process.browsers].flatMap(browser => browser.presence ? [browser.presence] : []);
+  }
+
+  /** When a page's report goes stale next, which may let held notifications go (`App.presenceChanged`
+   * flushes then); null when no fresh one says the user is there. */
+  presenceExpiry(): number | null {
+    return presenceExpiry(this.reports(), Date.now());
+  }
+
+  /** What each open page last said, for the log and `/api/health`. */
+  pages(): PageReport[] {
+    const now = Date.now();
+    const names = new Map(listDevices().map(device => [device.id, device.name]));
+    return this.reports().map(presence => ({
+      device: presence.deviceId === null ? null : names.get(presence.deviceId) ?? presence.deviceId,
+      level: stale(presence, now) ? "away" : presence.level,
+      reported: presence.level,
+      url: presence.url,
+      reportedAgoMs: now - presence.reportedAt,
+      idleMs: now - presence.lastInputAt,
+    }));
+  }
+
+  /** One line of the pages' reports: `beepboop here 4s, browser using /#/session/x 2s, iPhone away (stale using, 41s ago)`. */
+  private describePages(): string {
+    const pages = this.pages().map(({ device, level, reported, url, reportedAgoMs }) => {
+      const age = `${Math.round(reportedAgoMs / 1000)}s`;
+      const where = level === "using" ? ` ${url}` : "";
+      return `${device ?? "browser"} ${level}${where} ${level === reported ? age : `(stale ${reported}, ${age} ago)`}`;
+    });
+    return pages.length > 0 ? pages.join(", ") : "no pages open";
+  }
+
+  private deviceNames(rows: readonly PendingNotification[], devices = new Map(listDevices().map(device => [device.id, device]))): string {
+    return rows.map(each => devices.get(each.deviceId)?.name ?? each.deviceId).join(", ");
   }
 
   /** A Tauri app gets it over its own socket: only while it runs. */

@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import type { DeviceNotification } from "@backend/notifications/notifications.js";
 import type { PushSubscriptionInfo } from "@backend/notifications/web-push.js";
-import { IDLE_MS, NotificationDevice, routedUrl, tauriPlatform, type DeviceIdStorage, type NotificationPlatform, type NotificationsApi, type PageState } from "../../models/notifications.js";
+import { IDLE_MS, NotificationDevice, PRESENCE_TICK_MS, routedUrl, tauriPlatform, type DeviceIdStorage, type NotificationPlatform, type NotificationsApi, type PageState } from "../../models/notifications.js";
 import { StubClient } from "../helpers/stub-client.js";
 import type { NotificationDevice as NotificationDeviceView } from "@backend/notifications/notification-store.js";
 
@@ -64,6 +64,11 @@ function setup({ id = null, platform = fakePlatform() }: { id?: string | null; p
   return { client, api, calls, page, device, platform };
 }
 
+/** Lets a report under fake timers finish: it awaits the platform's idle time. */
+async function settle() {
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+}
+
 describe("presence", () => {
   test("in use while visible, in focus and used lately; each change is sent once, and again after a reconnect", async () => {
     const { client, page, device } = setup({ id: "dev-1" });
@@ -84,6 +89,32 @@ describe("presence", () => {
     client.fireConnection(true);
     await Bun.sleep(0);
     expect(client.sent).toHaveLength(3);
+    device.dispose();
+  });
+
+  test("resent every 10 s while unchanged, as the server counts a report 30 s old as away", async () => {
+    jest.useFakeTimers();
+    try {
+      const { client, device } = setup({ id: "dev-1" });
+      device.start();
+      await device.reportPresence();
+      expect(PRESENCE_TICK_MS).toBe(10_000);
+      jest.advanceTimersByTime(PRESENCE_TICK_MS - 1);
+      await settle();
+      expect(client.sent).toHaveLength(1);
+      jest.advanceTimersByTime(1);
+      await settle();
+      jest.advanceTimersByTime(PRESENCE_TICK_MS);
+      await settle();
+      expect(client.sent).toEqual(Array(3).fill({ type: "presence", deviceId: "dev-1", level: "using", url: "/", idleMs: 0 }));
+
+      device.dispose();
+      jest.advanceTimersByTime(PRESENCE_TICK_MS);
+      await settle();
+      expect(client.sent).toHaveLength(3);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("idle after IDLE_MS without input, in use again at the next input", async () => {
@@ -178,6 +209,7 @@ describe("showing and clearing", () => {
     client.fireMessage({ type: "notifications_cleared", tags: ["/#/session/s1"] });
     expect(platform.calls.shown).toEqual([notification]);
     expect(platform.calls.closed).toEqual([["/#/session/s1"]]);
+    device.dispose();
   });
 
   test("the desktop app shows the tag with the URL, and a click on it clears the tag on the other devices", async () => {
@@ -198,6 +230,7 @@ describe("showing and clearing", () => {
     await Bun.sleep(0);
     expect(calls).toEqual(["cleared dev-1"]);
     expect(platform.calls.closed).toEqual([["/#/session/old"]]);
+    device.dispose();
   });
 });
 

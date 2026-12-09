@@ -42,6 +42,8 @@ Each event has its own switch under **Settings → Notifications → Events**. B
 
 So the phone gets what arrived after you last touched the Mac.
 
+Each open Reins page tells the server every 10 seconds whether you are using it. A page that stops telling (a locked iPhone, a Mac asleep, the desktop app paused by macOS) counts as away 30 seconds after it last did: it no longer stops notifications, and what was kept for your phone goes to it then.
+
 So when you work at the Mac, your phone stays quiet; when you walk away, the notifications that came meanwhile follow you to the phone.
 
 **"from REINS".** iOS writes "from" and the Home Screen app's name under the title of every web app's notification, and a web app cannot remove it. The name is the one you gave the icon when you added it to the Home Screen: to change it, remove the icon and add it again with another name.

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
+import { logger } from "../../logger.js";
 import { useTestDb } from "../helpers/test-db.js";
 import { makeRequest } from "../helpers/request.js";
 import { createAppState, type TestAppState } from "../helpers/app-state.js";
@@ -9,7 +10,8 @@ import { createSession, updateActivityState } from "../session-fixture.js";
 import { runSettled, type SessionSettled } from "../../sessions/session-runs.js";
 import { setSetting } from "../../settings-store.js";
 import { notificationsIdle } from "../../notifications/notifications.js";
-import type { WsClient } from "../../state.js";
+import type { BrowserPresence, WsClient } from "../../state.js";
+import { PRESENCE_TTL_MS } from "../../notifications/audience.js";
 import { Models } from "../../models/models.js";
 import { persistCanonicalMessages } from "../helpers/canonical-messages.js";
 import { getDb } from "../../app-globals.js";
@@ -154,13 +156,13 @@ describe("send", () => {
 
   test("sends to no device while Reins is in use on any of them, and to all once it is not", async () => {
     await registerPhone("Phone");
-    const desk = connectBrowser({ deviceId: null, level: "using", url: "/", lastInputAt: 0 });
-    connectBrowser({ deviceId: null, level: "away", url: "/", lastInputAt: 0 });
+    const desk = connectBrowser({ deviceId: null, level: "using", url: "/", lastInputAt: 0, reportedAt: Date.now() });
+    connectBrowser({ deviceId: null, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() });
 
     expect(await notifications().send({ title: "Hello" })).toEqual({ delivered: 0, skipped: "in-use", held: false });
     expect(service.requests).toHaveLength(0);
 
-    desk.client.presence = { deviceId: null, level: "away", url: "/", lastInputAt: 0 };
+    desk.client.presence = { deviceId: null, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() };
     expect(await notifications().send({ title: "Hello" })).toEqual({ delivered: 1, skipped: null, held: false });
   });
 
@@ -168,8 +170,8 @@ describe("send", () => {
     const { body: mac } = await call("POST", "/api/notifications/devices", { name: "beepboop", kind: "tauri" });
     expect(await notifications().send({ title: "Nobody" })).toEqual({ delivered: 0, skipped: null, held: false });
 
-    const app = connectBrowser({ deviceId: mac.id, level: "away", url: "/", lastInputAt: 0 });
-    const other = connectBrowser({ deviceId: null, level: "away", url: "/", lastInputAt: 0 });
+    const app = connectBrowser({ deviceId: mac.id, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() });
+    const other = connectBrowser({ deviceId: null, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() });
     expect(await notifications().send({ title: "Hello", tag: "t" })).toEqual({ delivered: 1, skipped: null, held: false });
     expect(app.frames).toEqual([{ type: "notification", notification: { title: "Hello", body: null, tag: "t", url: "/", clear: [] } }]);
     expect(other.frames).toEqual([]);
@@ -179,7 +181,7 @@ describe("send", () => {
     const phone = await registerPhone("Phone");
     await registerPhone("Other");
     await call("PATCH", `/api/notifications/devices/${phone.id}`, { enabled: false });
-    connectBrowser({ deviceId: phone.id, level: "using", url: "/", lastInputAt: 0 });
+    connectBrowser({ deviceId: phone.id, level: "using", url: "/", lastInputAt: 0, reportedAt: Date.now() });
 
     expect((await call("POST", `/api/notifications/devices/${phone.id}/test`)).body).toEqual({ delivered: true });
     expect(service.requests.map(request => request.path)).toEqual(["/push/Phone"]);
@@ -193,7 +195,7 @@ describe("at a computer with Reins behind", () => {
   async function connectMac() {
     const { body: mac } = await call("POST", "/api/notifications/devices", { name: "beepboop", kind: "tauri" });
     const id: string = mac.id;
-    return { id, ...connectBrowser({ deviceId: id, level: "here", url: "/", lastInputAt: 0 }) };
+    return { id, ...connectBrowser({ deviceId: id, level: "here", url: "/", lastInputAt: 0, reportedAt: Date.now() }) };
   }
 
   test("only that computer is notified; the other devices get it once the user leaves it", async () => {
@@ -206,7 +208,7 @@ describe("at a computer with Reins behind", () => {
     expect(service.requests).toHaveLength(0);
 
     expect(await notifications().flush()).toBe(0);
-    mac.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: 0 };
+    mac.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() };
     expect(await notifications().flush()).toBe(1);
     expect(await opened(service.requests[0]!, phone.subscriber)).toMatchObject({ title: "Done", tag: "/#/session/s1" });
     expect(mac.frames).toHaveLength(1);
@@ -236,7 +238,7 @@ describe("at a computer with Reins behind", () => {
     await notifications().send({ title: "Old", tag: "old" });
     getDb().query("UPDATE notification_outbox SET queued_at = '2000-01-01T00:00:00.000Z' WHERE tag = 'old'").run();
 
-    mac.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: 0 };
+    mac.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() };
     expect(await notifications().flush()).toBe(0);
     expect(service.requests).toHaveLength(0);
   });
@@ -244,7 +246,7 @@ describe("at a computer with Reins behind", () => {
   test("Reins in front anywhere still notifies nobody", async () => {
     await registerPhone("Phone");
     const mac = await connectMac();
-    const desk = connectBrowser({ deviceId: null, level: "using", url: "/", lastInputAt: 0 });
+    const desk = connectBrowser({ deviceId: null, level: "using", url: "/", lastInputAt: 0, reportedAt: Date.now() });
     expect(await notifications().send({ title: "Hello" })).toEqual({ delivered: 0, skipped: "in-use", held: false });
     expect(mac.frames).toEqual([]);
     state.process.clients.delete(desk.client);
@@ -252,12 +254,81 @@ describe("at a computer with Reins behind", () => {
   });
 });
 
+describe("reports expire", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  /** A page's report arriving over its socket, as `ws.ts` takes it. */
+  function report(client: WsClient, presence: Omit<BrowserPresence, "reportedAt">) {
+    client.presence = { ...presence, reportedAt: Date.now() };
+    state.process.app!.presenceChanged!();
+  }
+
+  test("a stale `using` no longer stops a notification", async () => {
+    await registerPhone("Phone");
+    const desk = connectBrowser(undefined);
+    report(desk.client, { deviceId: null, level: "using", url: "/", lastInputAt: 0 });
+    jest.advanceTimersByTime(PRESENCE_TTL_MS - 1);
+    expect(await notifications().send({ title: "Fresh" })).toEqual({ delivered: 0, skipped: "in-use", held: false });
+
+    jest.advanceTimersByTime(1);
+    expect(await notifications().send({ title: "Stale" })).toEqual({ delivered: 1, skipped: null, held: false });
+  });
+
+  test("a `here` resent keeps holding; once stale, what it held goes to the other devices with no new message", async () => {
+    const phone = await registerPhone("Phone");
+    const { body: mac } = await call("POST", "/api/notifications/devices", { name: "beepboop", kind: "tauri" });
+    const app = connectBrowser(undefined);
+    const here = { deviceId: mac.id, level: "here", url: "/", lastInputAt: 0 } as const;
+    report(app.client, here);
+    expect(await notifications().send({ title: "Done", tag: "done" })).toEqual({ delivered: 1, skipped: null, held: true });
+
+    jest.advanceTimersByTime(20_000);
+    report(app.client, here);
+    jest.advanceTimersByTime(PRESENCE_TTL_MS - 1);
+    await notificationsIdle();
+    expect(service.requests).toHaveLength(0);
+    expect(await notifications().send({ title: "Still here", tag: "here" })).toMatchObject({ held: true });
+
+    jest.advanceTimersByTime(1);
+    await notificationsIdle();
+    const given = await Promise.all(service.requests.map(request => opened(request, phone.subscriber)));
+    expect(given.map(each => each.tag).toSorted()).toEqual(["done", "here"]);
+    expect(app.frames).toHaveLength(2);
+  });
+});
+
+test("logs each skip, hold, drop and delivery on one line, with the pages' reports", async () => {
+  const info = spyOn(logger, "info").mockImplementation(() => {});
+  try {
+    await registerPhone("Phone");
+    const { body: mac } = await call("POST", "/api/notifications/devices", { name: "beepboop", kind: "tauri" });
+    const desk = connectBrowser({ deviceId: null, level: "using", url: "/#/tasks", lastInputAt: 0, reportedAt: Date.now() - PRESENCE_TTL_MS });
+    const app = connectBrowser({ deviceId: mac.id, level: "using", url: "/", lastInputAt: 0, reportedAt: Date.now() });
+    await notifications().send({ title: "Skipped", tag: "a" });
+    app.client.presence = { deviceId: mac.id, level: "here", url: "/", lastInputAt: 0, reportedAt: Date.now() };
+    await notifications().send({ title: "Held", tag: "b" });
+    app.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: Date.now() + 1_000, reportedAt: Date.now() };
+    await notifications().flush();
+    state.process.clients.delete(desk.client);
+
+    expect(info.mock.calls.map(([line]) => String(line).replace(/\d+s/g, "Ns"))).toEqual([
+      `Notifications: skipped "Skipped" (a), Reins in use: browser away (stale using, Ns ago), beepboop using / Ns`,
+      `Notifications: "Held" (b) given to beepboop`,
+      `Notifications: holding "Held" (b) for Phone: browser away (stale using, Ns ago), beepboop here Ns`,
+      `Notifications: dropped "Held" (b) for Phone: seen, input at a computer since it came`,
+    ]);
+  } finally {
+    info.mockRestore();
+  }
+});
+
 describe("clearing on read", () => {
   test("reading a session clears its notifications: every page is told, and each device's next push and sync carry the tags", async () => {
     const phone = await registerPhone("Phone");
     createSession("s1", projectId, { agentRuntimeType: "pi" });
     await notifications().send({ title: "Done", url: "/#/session/s1" });
-    const page = connectBrowser({ deviceId: null, level: "away", url: "/", lastInputAt: 0 });
+    const page = connectBrowser({ deviceId: null, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() });
 
     updateActivityState("s1", "finished");
     expect((await call("PATCH", "/api/sessions/s1/activity", { unread: false })).status).toBe(200);
@@ -300,11 +371,11 @@ describe("seen elsewhere", () => {
     createSession("s1", projectId, { agentRuntimeType: "pi" });
     await notifications().send({ title: "Done", url: "/#/session/s1" });
     await notifications().send({ title: "Nodes", tag: "nodes", url: "/#/settings/nodes" });
-    const page = connectBrowser({ deviceId: null, level: "using", url: "/#/session/s1/changes", lastInputAt: 0 });
+    const page = connectBrowser({ deviceId: null, level: "using", url: "/#/session/s1/changes", lastInputAt: 0, reportedAt: Date.now() });
     await notifications().flush();
     expect(page.frames).toEqual([{ type: "notifications_cleared", tags: ["/#/session/s1"] }]);
 
-    page.client.presence = { deviceId: null, level: "using", url: "/#/settings", lastInputAt: 0 };
+    page.client.presence = { deviceId: null, level: "using", url: "/#/settings", lastInputAt: 0, reportedAt: Date.now() };
     await notifications().flush();
     expect(page.frames).toHaveLength(1);
   });
@@ -313,15 +384,15 @@ describe("seen elsewhere", () => {
     await registerPhone("Phone");
     await notifications().send({ title: "Node beepboop is offline", tag: "node:beepboop", url: "/#/settings/nodes" });
     await notifications().send({ title: "Hello", tag: "hello" });
-    const page = connectBrowser({ deviceId: null, level: "using", url: "/#/settings", lastInputAt: 0 });
+    const page = connectBrowser({ deviceId: null, level: "using", url: "/#/settings", lastInputAt: 0, reportedAt: Date.now() });
     await notifications().flush();
     expect(page.frames).toEqual([]);
 
     // On the url's page; a notification of `/` is not cleared by visiting Reins.
-    page.client.presence = { deviceId: null, level: "using", url: "/#/settings/nodes", lastInputAt: 0 };
+    page.client.presence = { deviceId: null, level: "using", url: "/#/settings/nodes", lastInputAt: 0, reportedAt: Date.now() };
     await notifications().flush();
     expect(page.frames).toEqual([{ type: "notifications_cleared", tags: ["node:beepboop"] }]);
-    page.client.presence = { deviceId: null, level: "using", url: "/", lastInputAt: 0 };
+    page.client.presence = { deviceId: null, level: "using", url: "/", lastInputAt: 0, reportedAt: Date.now() };
     await notifications().flush();
     expect(page.frames).toHaveLength(1);
   });
@@ -329,11 +400,11 @@ describe("seen elsewhere", () => {
   test("input at the computer after a notification arrived drops the other devices' copy", async () => {
     await registerPhone("Phone");
     const { body: mac } = await call("POST", "/api/notifications/devices", { name: "beepboop", kind: "tauri" });
-    const app = connectBrowser({ deviceId: mac.id, level: "here", url: "/", lastInputAt: Date.now() - 60_000 });
+    const app = connectBrowser({ deviceId: mac.id, level: "here", url: "/", lastInputAt: Date.now() - 60_000, reportedAt: Date.now() });
     await notifications().send({ title: "Done", tag: "done" });
 
     // The user typed in another app after it came, then left.
-    app.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: Date.now() + 1_000 };
+    app.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: Date.now() + 1_000, reportedAt: Date.now() };
     expect(await notifications().flush()).toBe(0);
     expect(service.requests).toHaveLength(0);
     expect(notifications().clear("done")).toBe(true);
@@ -344,7 +415,7 @@ describe("clearing a tag", () => {
   test("clears it as reading its session would: every page is told, and each device's next push and sync carry it", async () => {
     const phone = await registerPhone("Phone");
     await notifications().send({ title: "Deploying", tag: "deploy:api" });
-    const page = connectBrowser({ deviceId: null, level: "away", url: "/", lastInputAt: 0 });
+    const page = connectBrowser({ deviceId: null, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() });
 
     expect(notifications().clear("deploy:api")).toBe(true);
     expect(page.frames).toEqual([{ type: "notifications_cleared", tags: ["deploy:api"] }]);
@@ -359,12 +430,12 @@ describe("clearing a tag", () => {
   test("a click on a notification clears its tag (POST /api/notifications/clear), its held copy too", async () => {
     await registerPhone("Phone");
     const { body: mac } = await call("POST", "/api/notifications/devices", { name: "beepboop", kind: "tauri" });
-    const app = connectBrowser({ deviceId: mac.id, level: "here", url: "/", lastInputAt: 0 });
+    const app = connectBrowser({ deviceId: mac.id, level: "here", url: "/", lastInputAt: 0, reportedAt: Date.now() });
     await notifications().send({ title: "Node beepboop is offline", tag: "node:beepboop", url: "/#/settings/nodes" });
 
     expect(await call("POST", "/api/notifications/clear", { tag: "node:beepboop" })).toEqual({ status: 200, body: { cleared: true } });
     expect(app.frames).toContainEqual({ type: "notifications_cleared", tags: ["node:beepboop"] });
-    app.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: 0 };
+    app.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() };
     expect(await notifications().flush()).toBe(0);
     expect((await call("POST", "/api/notifications/clear", { tag: "node:beepboop" })).body).toEqual({ cleared: false });
     expect((await call("POST", "/api/notifications/clear", { tag: "" })).status).toBe(400);
@@ -373,11 +444,11 @@ describe("clearing a tag", () => {
   test("a held copy is dropped, so the other devices never get it", async () => {
     await registerPhone("Phone");
     const { body: mac } = await call("POST", "/api/notifications/devices", { name: "beepboop", kind: "tauri" });
-    const app = connectBrowser({ deviceId: mac.id, level: "here", url: "/", lastInputAt: 0 });
+    const app = connectBrowser({ deviceId: mac.id, level: "here", url: "/", lastInputAt: 0, reportedAt: Date.now() });
     await notifications().send({ title: "Deploying", tag: "deploy:api" });
 
     expect(notifications().clear("deploy:api")).toBe(true);
-    app.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: 0 };
+    app.client.presence = { deviceId: mac.id, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() };
     expect(await notifications().flush()).toBe(0);
     expect(service.requests).toHaveLength(0);
   });
@@ -387,7 +458,7 @@ describe("clearing a tag", () => {
     createSession("s1", projectId, { agentRuntimeType: "pi" });
     await notifications().send({ title: "Done", url: "/#/session/s1" });
     await notifications().send({ title: "Deployed", url: "/#/session/s1", tag: "deploy:api" });
-    const page = connectBrowser({ deviceId: null, level: "away", url: "/", lastInputAt: 0 });
+    const page = connectBrowser({ deviceId: null, level: "away", url: "/", lastInputAt: 0, reportedAt: Date.now() });
 
     updateActivityState("s1", "finished");
     await call("PATCH", "/api/sessions/s1/activity", { unread: false });
@@ -459,7 +530,7 @@ describe("default events", () => {
 
   test("not while the user is using Reins", async () => {
     await registerPhone("Phone");
-    connectBrowser({ deviceId: null, level: "using", url: "/#/session/s1", lastInputAt: 0 });
+    connectBrowser({ deviceId: null, level: "using", url: "/#/session/s1", lastInputAt: 0, reportedAt: Date.now() });
     createSession("s1", projectId, { agentRuntimeType: "pi" });
     await runSettled(state.process, settled("s1"));
     await notificationsIdle();

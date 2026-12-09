@@ -23,6 +23,16 @@ export function createApp(state: AppState): App & { stop(): void } {
   /** Scripts running for runtimes: aborted when the app stops. */
   const scripts = new Set<AbortController>();
   let stopped = false;
+  /** Flushes again when the next presence report goes stale: a page that stopped reporting (asleep) held
+   * notifications for the other devices, which go now. One timer, set again at each presence change. */
+  let presenceExpiry: ReturnType<typeof setTimeout> | undefined;
+  const presenceChanged = () => {
+    const notifications = new Models(state).notifications;
+    void notifications.flush().catch((error: unknown) => logger.error("Giving pending notifications failed:", error));
+    clearTimeout(presenceExpiry);
+    const at = notifications.presenceExpiry();
+    presenceExpiry = at === null || stopped ? undefined : setTimeout(presenceChanged, Math.max(0, at - Date.now()));
+  };
   const toolCalls = (sessionId: string): ReinsToolCalls => {
     const models = new Models(state);
     return serverToolCalls({ sessionId, models, instance: new SessionInstance(models, sessionId) });
@@ -54,11 +64,11 @@ export function createApp(state: AppState): App & { stop(): void } {
     systemPromptSections: context => state.extensions.host.systemPromptSections(context),
     findSessionKind: name => state.extensions.findSessionKind(name),
     sessionSettled: notice => runOnSettled(state, notice),
-    presenceChanged: () => void new Models(state).notifications.flush()
-      .catch((error: unknown) => logger.error("Giving pending notifications failed:", error)),
+    presenceChanged,
     beforeRun: run => runBeforeRun(state, run),
     stop() {
       stopped = true;
+      clearTimeout(presenceExpiry);
       for (const script of scripts) script.abort(new Error("The server reloaded"));
     },
   };
