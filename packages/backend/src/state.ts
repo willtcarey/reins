@@ -231,6 +231,8 @@ export interface SessionSettledNotice {
   status: "completed" | "failed" | "cancelled";
   result: string | null;
   error: string | null;
+  /** The run left the session unread (`activity_state` `finished`). */
+  unread: boolean;
 }
 
 /** What an app calls on a live session runtime, whichever app built it. */

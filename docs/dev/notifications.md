@@ -66,10 +66,10 @@ Whenever a presence changes (`App.presenceChanged`, from `ws.ts` and from the pr
 
 ## Default events
 
-The default events are one of Reins' own `onSettled` hooks (`coreSessionHooks` in `sessions/hooks/core.ts`, on the seam the extensions' `reins.sessions.onSettled` use). A runtime applies a run's end (`runSettled`, `sessions/session-runs.ts`), then tells the current app (`App.sessionSettled`, none during a reload's gap: that end notifies nothing) with `{ sessionId, status, result, error }`, `result` the final reply on the run's branch; the app runs the core hooks for every session, then those of the extension that started it, if one did. `Notifications.sessionSettled` reads the row and returns for a child (`parent_session_id`) or a hidden session (`background`). Then:
+The default events are one of Reins' own `onSettled` hooks (`coreSessionHooks` in `sessions/hooks/core.ts`, on the seam the extensions' `reins.sessions.onSettled` use). A runtime applies a run's end (`runSettled`, `sessions/session-runs.ts`), then tells the current app (`App.sessionSettled`, none during a reload's gap: that end notifies nothing) with `{ sessionId, status, result, error, unread }`, `result` the final reply on the run's branch, `unread` whether the run left the session unread (`runSettled` decides it and stores it as `activity_state = 'finished'`; the hook takes it from the settlement, as the row would read `running` while the runtime is still busy applying the end); the app runs the core hooks for every session, then those of the extension that started it, if one did. `Notifications.sessionSettled` reads the row and returns for a child (`parent_session_id`) or a hidden session (`background`). Then:
 
 - **failed** and `notify_session_failed` not `false`: "Failed: <name>", the error as body;
-- **completed** that left the session unread (`activity_state = 'finished'`, which `runSettled` set before the hooks) and `notify_session_finished` not `false`: "<name>", the start of `result` as plain text;
+- **completed** that left the session unread (`unread`) and `notify_session_finished` not `false`: "<name>", the start of `result` as plain text;
 - otherwise (cancelled, a run whose task closed meanwhile): nothing.
 
 The name is the session's name, else its first message, else "A session". The url is the session's (`sessionUrl`, `app-urls.ts`), and so is the tag (by default a notification's tag is its url), so a session's later notification replaces its earlier one.

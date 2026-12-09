@@ -218,7 +218,7 @@ export class Notifications {
     }));
   }
 
-  private async settledNow({ sessionId, status, result, error }: SessionSettlement): Promise<NotificationResult | null> {
+  private async settledNow({ sessionId, status, result, error, unread }: SessionSettlement): Promise<NotificationResult | null> {
     const row = getSession(sessionId);
     if (!row || row.parent_session_id || row.background) return null;
     const name = excerpt(row.name, 80) ?? excerpt(plainText(firstMessage(sessionId)), 80) ?? "A session";
@@ -226,8 +226,7 @@ export class Notifications {
     if (status === "failed" && getSetting("notify_session_failed") !== false) {
       return this.send({ title: `Failed: ${name}`, body: excerpt(error, MAX_BODY) ?? "The run failed.", url });
     }
-    // Unread: the run left something the user has not opened (`runSettled` set it before the hooks run).
-    if (status === "completed" && row.activity_state === "finished" && getSetting("notify_session_finished") !== false) {
+    if (status === "completed" && unread && getSetting("notify_session_finished") !== false) {
       return this.send({ title: name, body: excerpt(plainText(result), 300) ?? "Finished.", url });
     }
     return null;

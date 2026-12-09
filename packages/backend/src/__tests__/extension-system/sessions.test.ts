@@ -89,7 +89,7 @@ describe("reins.sessions", () => {
     turn.finish({ reply: "All quiet" });
     await until(() => settled.automation!.length > 0, "the run settled");
 
-    expect(settled).toEqual({ automation: [{ sessionId, status: "completed", result: "All quiet", error: null }], other: [] });
+    expect(settled).toEqual({ automation: [{ sessionId, status: "completed", result: "All quiet", error: null, unread: true }], other: [] });
     expect(await automation.sessions.get(sessionId)).toMatchObject({ running: false, lastRunStartedAt: startedWhileRunning });
     expect(inputs(sessionId)).toEqual([{ text: "Morning heartbeat", metadata: { sourceExtension: "automation" } }]);
   });
@@ -115,8 +115,8 @@ describe("reins.sessions", () => {
       { text: "Wake up", metadata: { sourceExtension: "automation" } },
     ]);
     expect(settled.automation).toEqual([
-      { sessionId, status: "completed", result: "Watching", error: null },
-      { sessionId, status: "failed", result: null, error: "Provider down" },
+      { sessionId, status: "completed", result: "Watching", error: null, unread: true },
+      { sessionId, status: "failed", result: null, error: "Provider down", unread: true },
     ]);
     const secondRunId = (await automation.sessions.get(sessionId)).lastRunId;
     expect(firstRunId).toEqual(expect.any(String));

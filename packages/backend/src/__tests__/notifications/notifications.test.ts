@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from "bun:
 import { logger } from "../../logger.js";
 import { useTestDb } from "../helpers/test-db.js";
 import { makeRequest } from "../helpers/request.js";
-import { createAppState, type TestAppState } from "../helpers/app-state.js";
+import { createAppState, stubRuntime, type TestAppState } from "../helpers/app-state.js";
 import { decryptPushPayload, startFakePushService, subscriberKeys, type FakePushService, type PushRequest, type Subscriber } from "../helpers/fake-push-service.js";
 import { buildRouter } from "../../routes/index.js";
 import { createProject } from "../project-fixture.js";
@@ -470,6 +470,8 @@ describe("default events", () => {
   test("a top-level session left unread by a completed run notifies once", async () => {
     const phone = await registerPhone("Phone");
     createSession("s1", projectId, { agentRuntimeType: "pi" });
+    // As in a live session: the runtime is busy until the run's end is applied, the hooks included.
+    stubRuntime(state.process, "s1");
     await runSettled(state.process, settled("s1"));
     await notificationsIdle();
     expect(service.requests).toHaveLength(1);
