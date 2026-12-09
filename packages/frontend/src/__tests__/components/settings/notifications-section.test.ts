@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { NotificationDevice as DeviceView } from "@backend/notifications/notification-store.js";
 import { SettingsNotificationsSection } from "../../../components/settings/notifications-section.js";
-import { NotificationsStore, type NotificationEvent, type NotificationsStoreApi } from "../../../models/stores/notifications-store.js";
+import { NotificationsStore, type NotificationsStoreApi } from "../../../models/stores/notifications-store.js";
 import { NotificationDevice, type NotificationPlatform } from "../../../models/notifications.js";
 import { clickButton, templateToString } from "../../helpers/lit-template.js";
 import { StubClient } from "../../helpers/stub-client.js";
+import type { SettingsEndpoint } from "../../../models/server-setting.js";
 
 const toasts: string[] = [];
 mock.module("../../../ui/toast.js", () => ({ showToast: (message: string) => toasts.push(message) }));
@@ -30,15 +31,18 @@ function setup({ devices = [], thisDevice = null, unavailable = null }: { device
     update: async (id, input) => { calls.push(`update ${id} ${JSON.stringify(input)}`); const found = devices.find((each) => each.id === id)!; Object.assign(found, input); return { ...found }; },
     remove: async (id) => { calls.push(`remove ${id}`); },
     test: async (id) => { calls.push(`test ${id}`); return { delivered: true }; },
-    readEvents: async () => ({ notify_session_failed: false }),
-    writeEvent: async (key: NotificationEvent, on) => { calls.push(`event ${key} ${on}`); },
+  };
+  const settings: SettingsEndpoint = {
+    list: async (keys) => keys.includes("notify_session_failed") ? [{ key: "notify_session_failed", value: false }] : [],
+    put: async (key, on) => { calls.push(`event ${key} ${String(on)}`); },
+    delete: async () => {},
   };
   const page = new NotificationDevice(new StubClient(), {
     vapidKey: async () => ({ publicKey: "k" }),
     register: async (input) => { calls.push(`register ${input.name}`); const added = device("new", input.name); devices.push(added); return added; },
     update: async (id) => devices.find((each) => each.id === id)!, remove: async () => {}, cleared: async () => ({ tags: [] }), clear: async () => ({ cleared: false }),
   }, () => platform, { visible: () => true, focused: () => true, now: () => 0, url: () => "/" }, { get: () => stored, set: (id) => { stored = id; } });
-  const store = new NotificationsStore(page, server);
+  const store = new NotificationsStore(page, server, settings);
   const element = new SettingsNotificationsSection();
   element.store = store;
   return { element, store, calls };

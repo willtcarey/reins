@@ -192,6 +192,16 @@ export function diffIcon(className = "", size: IconSize = 14) {
   return html`<svg class=${className} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v14"/><path d="M5 10h14"/><path d="M5 21h14"/></svg>`;
 }
 
+/** One box with a line across: a unified diff, old and new lines in one column. */
+export function unifiedDiffIcon(className = "", size: IconSize = 14) {
+  return html`<svg class=${className} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 9h10"/><path d="M7 15h10"/></svg>`;
+}
+
+/** One box split down the middle: a split diff, old and new side by side. */
+export function splitDiffIcon(className = "", size: IconSize = 14) {
+  return html`<svg class=${className} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/><path d="M6.5 9h2"/><path d="M15.5 9h2"/><path d="M16.5 8v2"/></svg>`;
+}
+
 export function fileIcon(className = "", size: IconSize = 14) {
   return html`<svg class=${className} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`;
 }

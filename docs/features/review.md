@@ -16,6 +16,18 @@ To keep `origin/main` current, Reins fetches the base branch from origin when a 
 
 Each file header can collapse or expand the file's diff body with a spring animation while leaving the header available, and provides actions to open the file in the file browser, copy its path, or download its current version. The animation is skipped when reduced motion is preferred. Collapsing while scrolled inside a file returns the viewport to that file's header so the spring begins visibly. Choosing a file in the tree opens Changes at that file (from Chat too) and navigates there even when the file is not currently mounted; a collapsed target expands first. The link names the file (`#/session/<id>/changes?file=<path>`), so a reload shows it again. While you scroll, the tree highlights the file at the top of the review. Long reviews stay responsive because Changes mounts only visible files and a bounded surrounding window. Binary changes retain their header and actions while showing a no-text-diff placeholder. Rich Markdown, image, and PDF previews remain available from the file browser rather than the review surface.
 
+## Unified and split diffs
+
+A switch of two icons above the files, beside the branch names, chooses how every file's diff is shown: **Unified** or **Split** (a tooltip names each icon). **Unified** shows old and new lines in one column. **Split** shows the old file on the left and the new file on the right, each with its own line numbers. Context lines sit side by side. In a block of changes, removed and added lines pair up row by row, and the shorter side gets empty rows, so the two sides stay aligned. A file that was added or deleted has only one side, so split shows its lines in one column. Hunk separators and the controls that expand unchanged lines go across both columns. Long lines do not wrap: each side scrolls horizontally, and the other side scrolls with it. The two icons are ordinary buttons: Tab goes to each, and Enter or Space chooses it.
+
+Inline comments, line selection, word-level highlights and context expansion work the same in both layouts. A comment on an old line is on the left side, and a comment on a new line is on the right side.
+
+Reins keeps the choice as a setting on the server (`diff_style`), so it is the same after a reload and on each device. Each page reads it again when it connects or comes back to the foreground.
+
+A phone-sized window (the phone layout, narrower than 768 px) has no space for two columns. There, Changes shows unified diffs and hides the switch, but your choice does not change: in a wider window, split diffs come back. On a wider screen, Changes follows your choice even when the sidebar and the Inspector leave its pane narrow.
+
+Other diffs, for example the edit tool's diff in the chat, are always unified.
+
 ## Diff modes
 
 The file tree includes a dropdown at the top for switching between two diff modes. The choice is the session's: other sessions keep showing branch changes, and it goes back to branch changes once nothing shows the session.

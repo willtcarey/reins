@@ -11,6 +11,7 @@ import { StoreController } from "../controllers/store-controller.js";
 import type { SessionDiff } from "../models/stores/session-diffs.js";
 import { ActiveSessionStore } from "../models/stores/active-session-store.js";
 import type { AppStore } from "../models/stores/app-store.js";
+import type { ServerSetting } from "../models/server-setting.js";
 import type { ViewRegistry } from "../sdk-host/view-registry.js";
 import { conversationIcon, diffIcon, paneIcon } from "../ui/icons.js";
 import { openFileBrowserEvent } from "./events.js";
@@ -140,6 +141,8 @@ export class SessionChangesPane extends LitElement {
   @property({ attribute: false }) visible = true;
   /** The file the review was opened at, a new object each open, which the review reveals. */
   @property({ attribute: false }) reveal: { path: string } | null = null;
+  /** The user's choice of unified or split diffs. */
+  @property({ attribute: false }) diffStyle: ServerSetting<"diff_style"> | null = null;
   /** The file the review is on. */
   activeFile: string | null = null;
   /** Told when the review moves to another file, which the view is about. */
@@ -160,6 +163,7 @@ export class SessionChangesPane extends LitElement {
         .sessionId=${diff.sessionId}
         .visible=${this.visible}
         .reveal=${this.reveal}
+        .diffStyle=${this.diffStyle}
         @active-file-change=${(event: CustomEvent<string | null>) => {
           if (event.detail === this.activeFile) return;
           this.activeFile = event.detail;
@@ -317,6 +321,7 @@ export function registerSessionViews(views: ViewRegistry, app: AppStore): Dispos
           pane.setAttribute("class", "block h-full min-h-0 min-w-0");
           const { diff, release } = diffs.use(view.sessionId);
           pane.diff = diff;
+          pane.diffStyle = app.diffStyle;
           pane.subjectChanged = () => context.subjectChanged();
           // Each open at a file reveals it, even the file revealed last.
           const open = (shown: SessionChangesView) => { if (shown.file) pane.reveal = { path: shown.file }; };

@@ -1,6 +1,7 @@
 import { DEFAULT_VIRTUAL_FILE_METRICS } from "@pierre/diffs";
 import type { FileChange } from "./file-changes.js";
 import { isDiffRenderBlocked } from "./diff-render-limit.js";
+import type { DiffStyle } from "@backend/settings-store.js";
 
 const REVIEW_HEADER_HEIGHT = 37;
 const REVIEW_ITEM_GAP = 16;
@@ -16,6 +17,7 @@ export function fileChangeGap(index: number): number {
 export function estimateFileChangeHeight(
   change: FileChange,
   collapsed: boolean,
+  diffStyle: DiffStyle = "unified",
 ): number {
   if (collapsed) return REVIEW_HEADER_HEIGHT;
   if (change.binary || isDiffRenderBlocked(change)) {
@@ -28,8 +30,9 @@ export function estimateFileChangeHeight(
       bodyHeight += PIERRE_HUNK_SEPARATOR_HEIGHT + PIERRE_SPACING;
       if (hunkIndex > 0) bodyHeight += PIERRE_SPACING;
     }
-    bodyHeight += hunk.unifiedLineCount * PIERRE_LINE_HEIGHT;
-    bodyHeight += unifiedMetadataRows(hunk) * PIERRE_LINE_HEIGHT;
+    const split = diffStyle === "split";
+    bodyHeight += (split ? hunk.splitLineCount : hunk.unifiedLineCount) * PIERRE_LINE_HEIGHT;
+    bodyHeight += (split ? Math.min(1, unifiedMetadataRows(hunk)) : unifiedMetadataRows(hunk)) * PIERRE_LINE_HEIGHT;
   }
   if (change.fileDiff.hunks.length > 0) bodyHeight += PIERRE_SPACING;
 
@@ -38,6 +41,7 @@ export function estimateFileChangeHeight(
 
 type ReviewHunk = FileChange["fileDiff"]["hunks"][number];
 
+/** The no-newline markers after a hunk; split shows both sides' in one row. */
 function unifiedMetadataRows(hunk: ReviewHunk): number {
   if (!hunk.noEOFCRAdditions && !hunk.noEOFCRDeletions) return 0;
   const content = hunk.hunkContent.at(-1);

@@ -53,6 +53,12 @@ describe("settings-store", () => {
       expect(() => validateSettingValue("sidebar_sections", { order: "projects" })).toThrow();
     });
 
+    test("round-trips the Changes diff style, and refuses another style", () => {
+      setSetting("diff_style", "split");
+      expect(getSetting("diff_style")).toBe("split");
+      expect(() => validateSettingValue("diff_style", "side-by-side")).toThrow();
+    });
+
     test("upserts on second call", () => {
       setSetting("default_model", { provider: "a", modelId: "b", runtimeType: "pi", thinkingLevel: "minimal" });
       setSetting("default_model", { provider: "x", modelId: "y", runtimeType: "pi", thinkingLevel: "high" });

@@ -7,8 +7,8 @@ import { memoryLayout } from "../../helpers/reins-sdk.js";
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function sidebarWith(ids: string[]) {
-  const { storage, saved } = memoryLayout();
-  const sections = new SidebarSections(storage);
+  const { setting, saved } = memoryLayout();
+  const sections = new SidebarSections(setting);
   for (const id of ids) sections.register({ id, title: id[0]!.toUpperCase() + id.slice(1), mount: () => {} });
   const element = new SettingsSidebarSection();
   element.sections = sections;

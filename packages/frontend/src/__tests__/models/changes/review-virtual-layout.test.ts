@@ -20,7 +20,9 @@ describe("review virtual layout", () => {
     const change = parseFileChanges(patch, "snapshot").changes[0]!;
 
     expect(estimateFileChangeHeight(change, false)).toBe(281);
+    expect(estimateFileChangeHeight(change, false, "split")).toBe(241);
     expect(estimateFileChangeHeight(change, true)).toBe(37);
+    expect(estimateFileChangeHeight(change, true, "split")).toBe(37);
     expect(fileChangeGap(0)).toBe(0);
     expect(fileChangeGap(1)).toBe(16);
   });

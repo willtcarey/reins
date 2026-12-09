@@ -2,6 +2,10 @@ import { LitElement, html, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { InlineReviewController } from "../../controllers/inline-review-controller.js";
+import { StoreController } from "../../controllers/store-controller.js";
+import { ViewportController } from "../../controllers/viewport-controller.js";
+import { shownDiffStyle } from "../../models/changes/diff-style.js";
+import type { ServerSetting } from "../../models/server-setting.js";
 import {
   VirtualListController,
   type VirtualListObservation,
@@ -39,6 +43,7 @@ import { branchIcon, conversationIcon } from "../../ui/icons.js";
 import type { ReviewFileDiffHeightChange } from "./review-file-diff.js";
 import type { ReviewFileExpansionInteraction } from "./review-file-diff-renderer.js";
 import "./review-file-diff.js";
+import "./diff-style-toggle.js";
 
 const DEFAULT_VIEWPORT_HEIGHT = 800;
 const REVIEW_ITEM_OVERSCAN = 600;
@@ -93,6 +98,14 @@ export class ReviewDiffPanel extends LitElement {
   @property({ attribute: false }) source: Source | null = null;
   /** A file to reveal: each new object scrolls to its file, once the diff has it. */
   @property({ attribute: false }) reveal: { readonly path: string } | null = null;
+
+  private _diffStyles = new StoreController<ServerSetting<"diff_style">>(this);
+  /** The user's choice of unified or split diffs, which the toggle above the files changes. */
+  set diffStyle(setting: ServerSetting<"diff_style"> | null) { this._diffStyles.store = setting; }
+  get diffStyle(): ServerSetting<"diff_style"> | null { return this._diffStyles.store; }
+  /** The phone layout, which has no room for split diffs. */
+  private _viewport = new ViewportController(this);
+  private _syncedDiffStyle = this._shownDiffStyle();
 
   private _unsubscribe: (() => void) | null = null;
   private _pendingPath: string | null = null;
@@ -155,7 +168,17 @@ export class ReviewDiffPanel extends LitElement {
     this._subscribeReview();
   }
 
+  /** The style the files are shown in: the choice, or unified in the phone layout. */
+  private _shownDiffStyle() {
+    return shownDiffStyle(this.diffStyle?.value ?? "unified", this._viewport.isMobileLayout);
+  }
+
   override willUpdate(changed: Map<string, unknown>) {
+    const shownStyle = this._shownDiffStyle();
+    if (shownStyle !== this._syncedDiffStyle) {
+      this._syncedDiffStyle = shownStyle;
+      this._syncVirtualItems();
+    }
     const storeChanged = changed.has("store");
     if (storeChanged) this._subscribe();
     if (changed.has("visible")) this._virtualList.setVisible(this.visible);
@@ -344,17 +367,18 @@ export class ReviewDiffPanel extends LitElement {
   private _measurementKey(change: FileChange): string {
     const scope = this._collapseScope();
     const commentRevision = this._inlineReview.file(change.id).layoutRevision;
-    return `${scope?.projectId ?? "none"}:${scope?.branch ?? "none"}:${change.id}:${change.contentKey}:comments-${commentRevision}`;
+    return `${scope?.projectId ?? "none"}:${scope?.branch ?? "none"}:${change.id}:${change.contentKey}:comments-${commentRevision}:${this._shownDiffStyle()}`;
   }
 
   private _syncVirtualItems() {
     const scope = this._collapseScope();
+    const diffStyle = this._shownDiffStyle();
     this._virtualList.setItems((this._parsedData?.changes ?? []).map((change, index) => {
       const collapsed = scope ? this._collapseState.isCollapsed(scope, change) : false;
       return {
         id: change.id,
         measurementKey: this._measurementKey(change),
-        estimatedHeight: estimateFileChangeHeight(change, false),
+        estimatedHeight: estimateFileChangeHeight(change, false, diffStyle),
         gapBefore: fileChangeGap(index),
         fixedHeight: this._transitionHeights.get(change.id)
           ?? (collapsed ? estimateFileChangeHeight(change, true) : undefined),
@@ -533,22 +557,27 @@ export class ReviewDiffPanel extends LitElement {
     const changeById = new Map(changes.map((change) => [change.id, change]));
     const activeReview = this.reviewStore?.review;
     const hasSavedComments = (activeReview?.annotations.length ?? 0) > 0;
+    const diffStyle = this._shownDiffStyle();
+    const splitFits = this.diffStyle !== null && !this._viewport.isMobileLayout;
     const canSubmit = hasSavedComments
       && !this.reviewStore?.submitting
       && this.sessionId.length > 0;
 
     return html`
       <div class="relative flex h-full min-h-0 flex-col" data-rendered-payload-version=${data ? this.store.patchData.data?.version ?? 0 : 0}>
-        ${branch ? html`
+        ${branch || splitFits ? html`
           <div class="flex shrink-0 items-center gap-3 border-b border-zinc-700/50 px-4 py-2">
-            <div class="flex min-w-0 flex-wrap items-center gap-2">
-              ${baseBranch && baseBranch !== branch ? html`
-                <span class="text-xs font-mono text-zinc-500">${baseBranch}</span><span class="text-xs text-zinc-600">←</span>
-              ` : nothing}
-              <span class="inline-flex items-center gap-1.5 text-xs font-mono px-2 py-1 rounded bg-zinc-800 border border-zinc-700 text-zinc-300">
-                ${branchIcon("shrink-0 text-zinc-500", 12)}${branch}
-              </span>
-            </div>
+            ${branch ? html`
+              <div class="flex min-w-0 flex-wrap items-center gap-2">
+                ${baseBranch && baseBranch !== branch ? html`
+                  <span class="text-xs font-mono text-zinc-500">${baseBranch}</span><span class="text-xs text-zinc-600">←</span>
+                ` : nothing}
+                <span class="inline-flex items-center gap-1.5 text-xs font-mono px-2 py-1 rounded bg-zinc-800 border border-zinc-700 text-zinc-300">
+                  ${branchIcon("shrink-0 text-zinc-500", 12)}${branch}
+                </span>
+              </div>
+            ` : nothing}
+            ${splitFits ? html`<diff-style-toggle class="ml-auto shrink-0" .setting=${this.diffStyle}></diff-style-toggle>` : nothing}
           </div>
         ` : nothing}
         <div class="min-h-0 flex-1 overflow-y-auto" data-review-scroll>
@@ -578,6 +607,7 @@ export class ReviewDiffPanel extends LitElement {
                             .reservedHeight=${Math.max(1, entry.height - entry.gapBefore)}
                             .contextState=${this._ensureContextState()}
                             .inlineReview=${this._inlineReview.file(change.id)}
+                            .diffStyle=${diffStyle}
                             .onToggleCollapse=${this._toggleFileCollapse}
                             .onHeightChange=${this._handleFileHeightChange}
                             .onCommentLayoutChange=${this._handleCommentLayoutChange}

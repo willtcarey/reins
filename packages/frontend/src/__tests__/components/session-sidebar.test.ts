@@ -3,6 +3,8 @@ import { SessionSidebar } from "../../components/session-sidebar.js";
 import { AppStore } from "../../models/stores/app-store.js";
 import { collectTemplateProperties, templateToString } from "../helpers/lit-template.js";
 import { StubClient } from "../helpers/stub-client.js";
+import { memoryLayout } from "../helpers/reins-sdk.js";
+import { SidebarSections } from "../../sdk-host/sidebar-sections.js";
 
 const originalWindow = globalThis.window;
 const originalNavigator = globalThis.navigator;
@@ -49,7 +51,7 @@ describe("SessionSidebar viewport behavior", () => {
 describe("SessionSidebar: its sections", () => {
   test("mounts the sections the user has on, in their order, each under its title", () => {
     installViewportGlobals({ mobile: false, innerWidth: 1024 });
-    const app = new AppStore(new StubClient(), null);
+    const app = new AppStore(new StubClient(), new SidebarSections(memoryLayout().setting));
     const inbox = { id: "inbox", title: "Inbox", mount: () => {} };
     const projects = { id: "projects", title: "Projects", mount: () => {} };
     app.sidebar.register(inbox);
@@ -66,7 +68,7 @@ describe("SessionSidebar: its sections", () => {
 
   test("shows no section while collapsed, and badges the rail while a session runs", () => {
     installViewportGlobals({ mobile: false, innerWidth: 1024 });
-    const app = new AppStore(new StubClient(), null);
+    const app = new AppStore(new StubClient(), new SidebarSections(memoryLayout().setting));
     app.sidebar.register({ id: "projects", title: "Projects", mount: () => {} });
     const el = sidebar(app);
     el.collapsed = true;

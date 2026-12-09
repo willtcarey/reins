@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import "../../helpers/local-storage.js";
 import { Loadable } from "../../../helpers/loadable.js";
 import { ReviewDiffPanel } from "../../../components/changes/review-diff-panel.js";
 import { InlineReviewController } from "../../../controllers/inline-review-controller.js";
 import { CodeReviewStore } from "../../../models/stores/code-review-store.js";
 import { DiffStore, type DiffPatchData } from "../../../models/stores/diff-store.js";
+import { diffStyleSetting } from "../../helpers/server-settings.js";
 import {
   collectTemplateValues,
   templateToString,
@@ -56,6 +57,31 @@ index 1111111..2222222 100644
 -old-${index}
 +new-${index}
 `).join("");
+}
+
+const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+
+/** A window whose layout is the phone's (`max-width: 767px`) or not, for the panel built after it. */
+function useViewport(mobile: boolean) {
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { matchMedia: () => ({ matches: mobile, addEventListener() {}, removeEventListener() {} }) },
+  });
+}
+
+beforeEach(() => useViewport(false));
+
+afterEach(() => {
+  if (windowDescriptor) Object.defineProperty(globalThis, "window", windowDescriptor);
+  else Reflect.deleteProperty(globalThis, "window");
+});
+
+/** The diff style each mounted file is given. */
+function fileStyles(panel: ReviewDiffPanel): string[] {
+  const directive = collectTemplateValues(panel.render()).find(isRepeatDirectiveResult);
+  if (!directive) throw new Error("Expected virtual review items");
+  const [mountedItems, , renderItem] = directive.values;
+  return [...templateToString(mountedItems.map(renderItem)).matchAll(/\.diffStyle=(\w+)/g)].map((match) => match[1]!);
 }
 
 describe("ReviewDiffPanel", () => {
@@ -183,6 +209,39 @@ describe("ReviewDiffPanel", () => {
     expect(output).toContain("position:absolute;top:");
     expect(output).toContain("src/file-0.ts");
     expect(output).not.toContain("data-file-path=src/file-99.ts");
+    store.dispose();
+  });
+
+  test("shows every file in the chosen diff style beside its toggle, switching them all when the choice changes", async () => {
+    const store = new DiffStore();
+    store.patchData = Loadable.idle<DiffPatchData>().asLoaded(loadedPatch(manyFilePatch(3)));
+    const setting = diffStyleSetting();
+    const panel = new ReviewDiffPanel();
+    panel.store = store;
+    panel.diffStyle = setting;
+
+    expect(templateToString(panel.render())).toContain("<diff-style-toggle");
+    expect(fileStyles(panel)).toEqual(["unified", "unified", "unified"]);
+
+    await setting.set("split");
+
+    expect(fileStyles(panel)).toEqual(["split", "split", "split"]);
+    store.dispose();
+  });
+
+  test("shows unified in the phone layout, without the toggle or changing the choice", async () => {
+    const store = new DiffStore();
+    store.patchData = Loadable.idle<DiffPatchData>().asLoaded(loadedPatch(manyFilePatch(2)));
+    const setting = diffStyleSetting();
+    await setting.set("split");
+    useViewport(true);
+    const panel = new ReviewDiffPanel();
+    panel.store = store;
+    panel.diffStyle = setting;
+
+    expect(fileStyles(panel)).toEqual(["unified", "unified"]);
+    expect(templateToString(panel.render())).not.toContain("<diff-style-toggle");
+    expect(setting.value).toBe("split");
     store.dispose();
   });
 

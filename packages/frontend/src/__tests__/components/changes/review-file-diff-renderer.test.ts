@@ -210,4 +210,45 @@ describe("ReviewFileDiffRenderer", () => {
       else Reflect.deleteProperty(globalThis, "HTMLElement");
     }
   });
+
+  test("mounts in the target's style and switches the mounted diff in place, keeping its expansion", () => {
+    const htmlElementDescriptor = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
+    const originalRender = FileDiff.prototype.render;
+    const root = { replaceChildren() {}, addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; } };
+    class TestHTMLElement extends EventTarget {
+      shadowRoot = root;
+    }
+    Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: TestHTMLElement });
+    Reflect.set(FileDiff.prototype, "render", function render() { return true; });
+
+    try {
+      const controller = createReviewFileDiffRenderer(host(), undefined, undefined, undefined, null);
+      const bindingValues = Reflect.get(controller.bind({
+        fileDiff: partialDiff(),
+        loadDiffFiles: async () => { throw new Error("not requested"); },
+        expansionHistory: [],
+        diffStyle: "split",
+      }), "values");
+      const attach = Array.isArray(bindingValues) ? bindingValues[0] : null;
+      if (typeof attach !== "function") throw new Error("Expected renderer ref binding");
+      attach(new TestHTMLElement());
+      const instance = controller.instance;
+      if (!instance) throw new Error("Expected renderer instance");
+      expect(instance.options.diffStyle).toBe("split");
+
+      let rerenders = 0;
+      instance.rerender = () => { rerenders += 1; };
+      controller.setDiffStyle("unified");
+      controller.setDiffStyle("unified");
+
+      expect(controller.instance).toBe(instance);
+      expect(instance.options.diffStyle).toBe("unified");
+      expect(instance.options.enableLineSelection).toBe(true);
+      expect(rerenders).toBe(1);
+    } finally {
+      Reflect.set(FileDiff.prototype, "render", originalRender);
+      if (htmlElementDescriptor) Object.defineProperty(globalThis, "HTMLElement", htmlElementDescriptor);
+      else Reflect.deleteProperty(globalThis, "HTMLElement");
+    }
+  });
 });

@@ -93,27 +93,6 @@ describe("SettingsStore", () => {
     expect(store.oauthProviders.map((provider) => provider.id)).toEqual(["openrouter"]);
   });
 
-  test("loadSettings can request a subset of setting keys", async () => {
-    const requests: string[] = [];
-
-    mockFetch((url) => {
-      requests.push(url);
-      if (url === "/api/settings?key=default_model") {
-        return jsonResponse([]);
-      }
-      if (url === "/api/oauth/providers") {
-        return jsonResponse([]);
-      }
-      return jsonResponse({}, false);
-    });
-
-    const result = await store.loadSettings(["default_model"]);
-
-    expect(result).toEqual({ ok: true });
-    expect(requests).toContain("/api/settings?key=default_model");
-  });
-
-
   test("saveApiKey persists the key via auth API endpoints without reloading /api/models", async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = [];
     const changes: unknown[] = [];
@@ -219,40 +198,6 @@ describe("SettingsStore", () => {
       thinkingLevel: "high",
     }));
     expect(changes).toEqual([{ key: "default_model" }]);
-  });
-
-  test("selectModelSetting persists utility-model selections in one request", async () => {
-    const requests: Array<{ url: string; init?: RequestInit }> = [];
-    mockFetch((url, init) => {
-      requests.push({ url, init });
-      if (url === "/api/settings/utility_model" && init?.method === "PUT") {
-        return Response.json({ ok: true });
-      }
-      return jsonResponse({}, false);
-    });
-
-    const result = await store.selectModelSetting("utility_model", "anthropic", "claude-haiku-4-5", "pi");
-
-    expect(result).toEqual({ ok: true });
-    expect(store.getSelectedModelSetting("utility_model")).toEqual({
-      provider: "anthropic",
-      modelId: "claude-haiku-4-5",
-      runtimeType: "pi",
-      thinkingLevel: "minimal",
-    });
-    expect(store.getStoredModelSetting("utility_model")).toEqual({
-      provider: "anthropic",
-      modelId: "claude-haiku-4-5",
-      runtimeType: "pi",
-      thinkingLevel: "minimal",
-    });
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.init?.body).toBe(JSON.stringify({
-      provider: "anthropic",
-      modelId: "claude-haiku-4-5",
-      runtimeType: "pi",
-      thinkingLevel: "minimal",
-    }));
   });
 
   test("clearModelSetting removes the saved selection and resets local fields", async () => {

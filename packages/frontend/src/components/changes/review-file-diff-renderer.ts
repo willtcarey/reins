@@ -11,6 +11,7 @@ import type { ReactiveControllerHost } from "lit";
 import { PierreRenderer } from "../../controllers/pierre-renderer.js";
 import type { InlineReviewFile } from "../../controllers/inline-review-controller.js";
 import type { ReviewLineRange } from "../../models/code-review.js";
+import type { DiffStyle } from "@backend/settings-store.js";
 import { getPierreWorkerPool, PIERRE_SHIKI_THEME } from "../../models/changes/pierre-worker-pool.js";
 import { ReviewCommentThread } from "./review-comment-thread.js";
 import { clientTelemetry } from "../../models/client-telemetry.js";
@@ -24,20 +25,23 @@ const REVIEW_COMMENT_HIGHLIGHT_CSS = `
 }
 `;
 
-const REINS_DIFF_OPTIONS: FileDiffOptions<PierreCommentPlacementMetadata, undefined> = {
-  theme: PIERRE_SHIKI_THEME,
-  themeType: "dark",
-  unsafeCSS: REVIEW_COMMENT_HIGHLIGHT_CSS,
-  diffStyle: "unified",
-  diffIndicators: "classic",
-  overflow: "scroll",
-  hunkSeparators: "line-info",
-  expansionLineCount: 15,
-  disableFileHeader: true,
-  enableLineSelection: true,
-  controlledSelection: true,
-  enableGutterUtility: true,
-};
+/** Changes' Pierre options. Split scrolls rather than wraps, as unified does: Pierre keeps the two sides' horizontal scroll together. */
+export function reviewDiffOptions(diffStyle: DiffStyle): FileDiffOptions<PierreCommentPlacementMetadata, undefined> {
+  return {
+    theme: PIERRE_SHIKI_THEME,
+    themeType: "dark",
+    unsafeCSS: REVIEW_COMMENT_HIGHLIGHT_CSS,
+    diffStyle,
+    diffIndicators: "classic",
+    overflow: "scroll",
+    hunkSeparators: "line-info",
+    expansionLineCount: 15,
+    disableFileHeader: true,
+    enableLineSelection: true,
+    controlledSelection: true,
+    enableGutterUtility: true,
+  };
+}
 
 export interface ReviewFileExpansionInteraction {
   readonly hunkIndex: number;
@@ -59,6 +63,8 @@ export interface ReviewFileDiffTarget {
   readonly loadDiffFiles: FileDiffContentsLoader;
   readonly expansionHistory: readonly ReviewFileExpansionCommand[];
   inlineReview?: InlineReviewFile | null;
+  /** Unified unless given; a change is applied with `setDiffStyle`, in place. */
+  diffStyle?: DiffStyle;
 }
 
 export class ReviewFileDiffRenderer extends PierreRenderer<
@@ -93,6 +99,15 @@ export class ReviewFileDiffRenderer extends PierreRenderer<
     renderer.rerender();
   }
 
+  /** Shows the mounted diff in `style`, keeping its expanded context, selection and comments. */
+  setDiffStyle(style: DiffStyle): void {
+    if (this.target) this.target.diffStyle = style;
+    const renderer = this.instance;
+    if (!renderer || renderer.options.diffStyle === style) return;
+    renderer.setOptions({ ...renderer.options, diffStyle: style });
+    renderer.rerender();
+  }
+
   refreshInlineSelection(): void {
     const target = this.target;
     const renderer = this.instance;
@@ -123,7 +138,7 @@ export function createReviewFileDiffRenderer(
       let pendingHydrationInteraction: ReviewFileExpansionInteraction | null = null;
       const keyboardRoots = new WeakSet<ShadowRoot>();
       const renderer = new FileDiff<PierreCommentPlacementMetadata, undefined>({
-        ...REINS_DIFF_OPTIONS,
+        ...reviewDiffOptions(target.diffStyle ?? "unified"),
         loadDiffFiles: async (fileDiff) => {
           const files = await target.loadDiffFiles(fileDiff);
           const interaction = pendingHydrationInteraction;
