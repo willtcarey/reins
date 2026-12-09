@@ -81,6 +81,10 @@ The `.prose` class in `app.css` provides dark-themed overrides for rendered mark
 
 To keep the end of a path visible (the file name) and cut its start, give the truncating element `[direction:rtl]` and wrap the text in `<bdi>`, which keeps it ordered left to right while the ellipsis goes on the left. Do not add `unicode-bidi: plaintext` to the truncating element: it takes the direction from the text again and the ellipsis moves back to the right. The file viewer's header (`file-viewer`) truncates the directory this way and shows the file name in full beside it.
 
+## Tooltips
+
+A control's tooltip is the app's tooltip (`ui/tooltip.ts`), not a `title` attribute: a small `zinc-700` label, fixed-positioned (`ui/position.ts`) so an ancestor's overflow does not clip it. A component owns one `TooltipController` (placement, `pinOnClick`, extra classes), marks each control with `tooltip(controller, text)` and renders `controller.render()` once. It shows while the mouse is on the control or the control has the focus, and goes on a click; with `pinOnClick` a click keeps it open until the next click, a press elsewhere or a scroll (the branch indicator, whose full name a phone can only read that way). `nav-icon`, `branch-indicator` and the Changes diff layout switch use it. A tooltip does not name a control for assistive technology: give an icon button its `aria-label` too.
+
 ## Scrollbar styling
 
 Custom WebKit scrollbar styles: 8px wide, transparent track, `zinc-700` thumb with `zinc-600` on hover. Rounded with `rounded-full`.

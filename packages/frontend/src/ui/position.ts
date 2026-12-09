@@ -2,8 +2,8 @@
  * Shared fixed-positioning utility.
  *
  * Computes `{ top, left }` for a floating element anchored to a trigger,
- * with automatic edge-flipping and viewport clamping. Used by nav-icon
- * tooltips and popover-menu panels.
+ * with automatic edge-flipping and viewport clamping. Used by the tooltip
+ * (`tooltip.ts`) and popover-menu panels.
  *
  * Placement follows the `side-alignment` convention:
  *   side  = which edge of the anchor the floating element appears on
