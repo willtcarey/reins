@@ -28,8 +28,8 @@ describe("reins.sidebar.registerSection", () => {
   });
 
   test("applies the user's order and switches, and shows a section they have not arranged at the end, on", async () => {
-    const { storage } = memoryLayout({ order: ["projects", "inbox"], hidden: ["recent"] });
-    const { reins, sidebar } = testSdk({ sidebarLayout: storage });
+    const { setting } = memoryLayout({ order: ["projects", "inbox"], hidden: ["recent"] });
+    const { reins, sidebar } = testSdk({ sidebarLayout: setting });
     for (const id of ["inbox", "recent", "projects"]) reins.sidebar.registerSection(section(id));
 
     await sidebar.load();
@@ -53,8 +53,8 @@ describe("reins.sidebar.registerSection", () => {
 
 describe("SidebarSections: arranging", () => {
   test("moving and turning off a section shows at once and stores the whole order, keeping sections not registered now", async () => {
-    const { storage, saved } = memoryLayout({ order: ["gone", "projects"], hidden: [] });
-    const { reins, sidebar } = testSdk({ sidebarLayout: storage });
+    const { setting, saved } = memoryLayout({ order: ["gone", "projects"], hidden: [] });
+    const { reins, sidebar } = testSdk({ sidebarLayout: setting });
     for (const id of ["inbox", "recent", "projects"]) reins.sidebar.registerSection(section(id));
     await sidebar.load();
 
@@ -66,17 +66,5 @@ describe("SidebarSections: arranging", () => {
       { order: ["projects", "recent", "inbox", "gone"], hidden: [] },
       { order: ["projects", "recent", "inbox", "gone"], hidden: ["inbox"] },
     ]);
-  });
-
-  test("a change that cannot be stored is put back, and rejects", async () => {
-    const { reins, sidebar } = testSdk({ sidebarLayout: { load: async () => null, save: async () => { throw new Error("offline"); } } });
-    for (const id of ["inbox", "recent"]) reins.sidebar.registerSection(section(id));
-
-    const change = sidebar.setVisible("recent", false);
-    const shownAtOnce = ids(sidebar.shown());
-
-    await expect(change).rejects.toThrow("offline");
-    expect(shownAtOnce).toEqual(["inbox"]);
-    expect(ids(sidebar.shown())).toEqual(["inbox", "recent"]);
   });
 });

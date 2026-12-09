@@ -252,6 +252,23 @@ describe("ReviewFileDiff", () => {
     expect(output).not.toContain("Start line");
   });
 
+  test("gives its diff the style it is shown in, and switches the mounted diff when the style changes", () => {
+    const fileChange = parseFileChanges(PATCH, "project-7-v1").changes[0]!;
+    const item = new ReviewFileDiff();
+    item.change = fileChange;
+    item.diffStyle = "split";
+    item.render();
+    const renderer: object = Reflect.get(item, "_diff");
+    expect(Reflect.get(renderer, "requested")).toMatchObject({ diffStyle: "split" });
+
+    const applied: string[] = [];
+    Reflect.set(renderer, "setDiffStyle", (style: string) => { applied.push(style); });
+    item.diffStyle = "unified";
+    item.willUpdate(new Map([["diffStyle", "split"]]));
+
+    expect(applied).toEqual(["unified"]);
+  });
+
   test("does not request complete content merely by rendering an expandable file", () => {
     const fileChange = parseFileChanges(EXPANDABLE_PATCH, "project-7-v1").changes[0]!;
     const item = new ReviewFileDiff();

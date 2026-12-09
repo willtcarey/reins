@@ -13,6 +13,7 @@ import {
 } from "../../models/changes/diff-render-limit.js";
 import type { InlineReviewFile } from "../../controllers/inline-review-controller.js";
 import type { Source } from "@reins/sdk";
+import type { DiffStyle } from "@backend/settings-store.js";
 import type { ReviewLineRange } from "../../models/code-review.js";
 import { clientTelemetry } from "../../models/client-telemetry.js";
 import { api } from "../../models/api.js";
@@ -85,6 +86,7 @@ export class ReviewFileDiff extends LitElement {
   /** The viewed session's source, which the file's view button opens the file browser in. */
   @property({ attribute: false }) source: Source | null = null;
   @property({ type: Number, attribute: false }) reservedHeight = 0;
+  @property({ attribute: false }) diffStyle: DiffStyle = "unified";
 
   private _contextState: FileDiffContextState | null = null;
   private _unsubscribeContext: (() => void) | null = null;
@@ -148,6 +150,7 @@ export class ReviewFileDiff extends LitElement {
   }
 
   override willUpdate(changed: Map<string, unknown>) {
+    if (changed.has("diffStyle")) this._diff.setDiffStyle(this.diffStyle);
     if (changed.has("inlineReview")) {
       const previousValue = changed.get("inlineReview");
       const previous: InlineReviewFile | null | undefined = isInlineReviewFile(previousValue)
@@ -347,6 +350,7 @@ export class ReviewFileDiff extends LitElement {
         },
         expansionHistory: expansion?.expansionHistory ?? [],
         inlineReview: this.inlineReview,
+        diffStyle: this.diffStyle,
       };
     }
     return this._target!;

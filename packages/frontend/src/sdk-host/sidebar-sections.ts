@@ -5,17 +5,21 @@
  */
 
 import type { Disposer, SidebarSection } from "@reins/sdk";
+import type { SidebarSectionsSetting as SidebarLayout } from "@backend/settings-store.js";
+import { ServerSetting, type SettingsEndpoint } from "../models/server-setting.js";
 
-/** The user's arrangement, by section ID. `order` may name sections not registered now, which keep their place. */
-export interface SidebarLayout {
-  readonly order: readonly string[];
-  readonly hidden: readonly string[];
+function isStringList(list: unknown): boolean {
+  return Array.isArray(list) && list.every((item) => typeof item === "string");
 }
 
-/** Where the layout is kept: the server's settings in the app. */
-export interface SidebarLayoutStorage {
-  load(): Promise<SidebarLayout | null>;
-  save(layout: SidebarLayout): Promise<void>;
+function isSidebarLayout(value: unknown): value is SidebarLayout {
+  return typeof value === "object" && value !== null && "order" in value && "hidden" in value && isStringList(value.order) && isStringList(value.hidden);
+}
+
+/** The user's arrangement, by section ID, the `sidebar_sections` setting: `order` may name sections not registered
+ * now, which keep their place. None stored: registration order, all on. */
+export function sidebarLayoutSetting(settings?: SettingsEndpoint): ServerSetting<"sidebar_sections"> {
+  return new ServerSetting({ key: "sidebar_sections", fallback: { order: [], hidden: [] }, is: isSidebarLayout, settings });
 }
 
 export interface ArrangedSection {
@@ -31,10 +35,15 @@ interface Registered { section: SidebarSection; extension: string | null }
 
 export class SidebarSections {
   private registered: Registered[] = [];
-  private layout: SidebarLayout = { order: [], hidden: [] };
   private listeners = new Set<() => void>();
 
-  constructor(private readonly storage: SidebarLayoutStorage | null = null) {}
+  constructor(private readonly setting: ServerSetting<"sidebar_sections"> = sidebarLayoutSetting()) {
+    setting.subscribe(() => this.notify());
+  }
+
+  private get layout(): SidebarLayout {
+    return this.setting.value;
+  }
 
   register(section: SidebarSection, extension?: string): Disposer {
     if (!SECTION_ID.test(section.id)) throw new Error(`"${section.id}" is not a sidebar section ID: use lowercase letters, digits and hyphens`);
@@ -72,17 +81,14 @@ export class SidebarSections {
   }
 
   /** Loads the user's arrangement; until then (and when there is none) sections are in registration order, all on. */
-  async load(): Promise<void> {
-    const layout = await this.storage?.load();
-    if (!layout) return;
-    this.layout = layout;
-    this.notify();
+  load(): Promise<void> {
+    return this.setting.load();
   }
 
-  /** Turns a section on or off, at once, and stores it. */
+  /** Turns a section on or off, at once, and stores it; put back when it cannot be stored, and the caller is told why. */
   setVisible(id: string, visible: boolean): Promise<void> {
     const hidden = this.layout.hidden.filter((hiddenId) => hiddenId !== id);
-    return this.change({ order: this.layout.order, hidden: visible ? hidden : [...hidden, id] });
+    return this.setting.set({ order: this.layout.order, hidden: visible ? hidden : [...hidden, id] });
   }
 
   /** Moves a section `by` places (-1 up, 1 down) among the registered ones, at once, and stores the order. */
@@ -93,28 +99,12 @@ export class SidebarSections {
     if (from < 0 || to < 0 || to >= ids.length) return Promise.resolve();
     ids.splice(to, 0, ...ids.splice(from, 1));
     const absent = this.layout.order.filter((other) => !ids.includes(other));
-    return this.change({ order: [...ids, ...absent], hidden: this.layout.hidden });
+    return this.setting.set({ order: [...ids, ...absent], hidden: this.layout.hidden });
   }
 
   subscribe(listener: () => void): Disposer {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
-  }
-
-  /** Shown at once; put back when it cannot be stored, and the caller is told why. */
-  private async change(layout: SidebarLayout): Promise<void> {
-    const previous = this.layout;
-    this.layout = layout;
-    this.notify();
-    try {
-      await this.storage?.save(layout);
-    } catch (error) {
-      if (this.layout === layout) {
-        this.layout = previous;
-        this.notify();
-      }
-      throw error;
-    }
   }
 
   private notify(): void {

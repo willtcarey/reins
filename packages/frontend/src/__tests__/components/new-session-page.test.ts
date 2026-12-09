@@ -26,7 +26,8 @@ function fullOutput(value: unknown): string {
   return `${templateToString(value)}\n${templateToString(collectTemplateValues(value))}`;
 }
 import { mockFetch, restoreFetch } from "../helpers/mock-fetch.js";
-import { paneContext } from "../helpers/reins-sdk.js";
+import { memoryLayout, paneContext } from "../helpers/reins-sdk.js";
+import { SidebarSections } from "../../sdk-host/sidebar-sections.js";
 
 const originals = {
   navigator: globalThis.navigator,
@@ -299,7 +300,7 @@ describe("the new session page's registration", () => {
   /** The page registered over `app`, as app-shell registers it. */
   function registered() {
     const views = new ViewRegistry();
-    const app = new AppStore(new StubClient(), null);
+    const app = new AppStore(new StubClient(), new SidebarSections(memoryLayout().setting));
     registerNewSessionPage(views, app);
     const page = views.rendererFor({ view: "new-session" })?.pane;
     if (!page) throw new Error("Expected the new session page");

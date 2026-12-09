@@ -7,6 +7,7 @@ import type { NotificationDevice as DeviceView } from "@backend/notifications/no
 import type { ReinsClient } from "@reins/client";
 import { api } from "../api.js";
 import type { NotificationDevice } from "../notifications.js";
+import { ServerSetting, loadServerSettings, type SettingsEndpoint } from "../server-setting.js";
 
 export type NotificationEvent = "notify_session_finished" | "notify_session_failed";
 export const NOTIFICATION_EVENTS: readonly { key: NotificationEvent; label: string; description: string }[] = [
@@ -14,34 +15,33 @@ export const NOTIFICATION_EVENTS: readonly { key: NotificationEvent; label: stri
   { key: "notify_session_failed", label: "A run fails", description: "A top-level session's run fails." },
 ];
 
-/** What the store asks of the server: part of `api.notifications`, and the event settings. */
-export type NotificationsStoreApi = Pick<ReinsClient["notifications"], "devices" | "update" | "remove" | "test"> & {
-  readEvents(): Promise<Partial<Record<NotificationEvent, boolean>>>;
-  writeEvent(key: NotificationEvent, on: boolean): Promise<void>;
-};
+/** What the store asks of the server about devices: part of `api.notifications`. */
+export type NotificationsStoreApi = Pick<ReinsClient["notifications"], "devices" | "update" | "remove" | "test">;
 
-const serverApi: NotificationsStoreApi = {
-  ...api.notifications,
-  async readEvents() {
-    const entries = await api.settings.list(NOTIFICATION_EVENTS.map(({ key }) => key));
-    const events: Partial<Record<NotificationEvent, boolean>> = {};
-    for (const entry of entries) if (entry.key === "notify_session_finished" || entry.key === "notify_session_failed") events[entry.key] = entry.value;
-    return events;
-  },
-  writeEvent: (key, on) => api.settings.put(key, on),
-};
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
 
 export class NotificationsStore {
   devices: DeviceView[] = [];
-  events: Record<NotificationEvent, boolean> = { notify_session_finished: true, notify_session_failed: true };
   loaded = false;
   /** Turning this page's notifications on. */
   turningOn = false;
 
   private listeners = new Set<() => void>();
+  private readonly eventSettings: Record<NotificationEvent, ServerSetting<NotificationEvent>>;
 
-  constructor(readonly device: NotificationDevice, private readonly server: NotificationsStoreApi = serverApi) {
+  /** `settings`: where the event switches are kept, the server's settings unless given. */
+  constructor(readonly device: NotificationDevice, private readonly server: NotificationsStoreApi = api.notifications, settings?: SettingsEndpoint) {
+    const eventSetting = (key: NotificationEvent) => new ServerSetting({ key, fallback: true, is: isBoolean, settings });
+    this.eventSettings = { notify_session_finished: eventSetting("notify_session_finished"), notify_session_failed: eventSetting("notify_session_failed") };
+    for (const setting of Object.values(this.eventSettings)) setting.subscribe(() => this.notify());
     device.subscribe(() => { void this.load(); });
+  }
+
+  /** Which events notify; each is on unless set false. */
+  get events(): Record<NotificationEvent, boolean> {
+    return { notify_session_finished: this.eventSettings.notify_session_finished.value, notify_session_failed: this.eventSettings.notify_session_failed.value };
   }
 
   subscribe(listener: () => void): () => void {
@@ -64,9 +64,8 @@ export class NotificationsStore {
   }
 
   async load(): Promise<void> {
-    const [devices, events] = await Promise.all([this.server.devices(), this.server.readEvents()]);
+    const [devices] = await Promise.all([this.server.devices(), loadServerSettings(Object.values(this.eventSettings))]);
     this.devices = devices;
-    this.events = { notify_session_finished: events.notify_session_finished ?? true, notify_session_failed: events.notify_session_failed ?? true };
     this.loaded = true;
     // Removed on another device: this page is none now.
     if (this.device.deviceId && !devices.some(({ id }) => id === this.device.deviceId)) await this.device.forget();
@@ -103,17 +102,9 @@ export class NotificationsStore {
     return this.server.test(id);
   }
 
-  async setEvent(key: NotificationEvent, on: boolean): Promise<void> {
-    const before = this.events[key];
-    this.events = { ...this.events, [key]: on };
-    this.notify();
-    try {
-      await this.server.writeEvent(key, on);
-    } catch (error) {
-      this.events = { ...this.events, [key]: before };
-      this.notify();
-      throw error;
-    }
+  /** Shown at once; put back when it cannot be stored, and the caller is told why. */
+  setEvent(key: NotificationEvent, on: boolean): Promise<void> {
+    return this.eventSettings[key].set(on);
   }
 
   private replace(device: DeviceView): void {

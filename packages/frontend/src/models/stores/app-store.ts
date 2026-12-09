@@ -8,7 +8,7 @@ import { SendHandoff } from "../send-handoff.js";
 import { DecoratorRegistry } from "../../sdk-host/decorators.js";
 import { ExtensionHost } from "../../extension-system/host.js";
 import { SettingsPages } from "../../sdk-host/settings-pages.js";
-import { SidebarSections, type SidebarLayout, type SidebarLayoutStorage } from "../../sdk-host/sidebar-sections.js";
+import { SidebarSections } from "../../sdk-host/sidebar-sections.js";
 import { ViewRegistry } from "../../sdk-host/view-registry.js";
 import { Inspector } from "../inspector.js";
 import { SessionDiffs } from "./session-diffs.js";
@@ -23,25 +23,11 @@ import { ProjectsStore } from "./projects-store.js";
 import { SessionCache } from "./session-cache.js";
 import { SettingsStore } from "./settings-store.js";
 import { NotificationDevice, detectPlatform, documentPageState } from "../notifications.js";
+import { isDiffStyle } from "../changes/diff-style.js";
+import { ServerSetting } from "../server-setting.js";
 
 export type AppStoreListener = () => void;
 
-function isStringList(list: unknown): boolean {
-  return Array.isArray(list) && list.every((item) => typeof item === "string");
-}
-
-function isSidebarLayout(value: unknown): value is SidebarLayout {
-  return typeof value === "object" && value !== null && "order" in value && "hidden" in value && isStringList(value.order) && isStringList(value.hidden);
-}
-
-/** The sidebar's arrangement, as the server's `sidebar_sections` setting. */
-const sidebarLayoutSetting: SidebarLayoutStorage = {
-  load: async () => {
-    const [entry] = await api.settings.list(["sidebar_sections"]);
-    return entry && isSidebarLayout(entry.value) ? entry.value : null;
-  },
-  save: (layout) => api.settings.put("sidebar_sections", layout),
-};
 type Reconciler = () => void | Promise<unknown>;
 
 /**
@@ -65,6 +51,8 @@ export class AppStore {
   readonly settingsPages = new SettingsPages();
   /** The sidebar's sections, in the order the user gave them (Settings → Sidebar). */
   readonly sidebar: SidebarSections;
+  /** Whether Changes shows diffs unified or split (the `diff_style` setting). */
+  readonly diffStyle: ServerSetting<"diff_style">;
   /** The frontend extensions app-shell activated, and what each registered in the registries above. */
   readonly extensionHost: ExtensionHost;
   /** When this browser last opened each session: the sidebar's Recent. */
@@ -87,8 +75,9 @@ export class AppStore {
   private serverReconcileInFlight: Promise<void> | null = null;
 
   /** `builtInExtensions`: the app's built-in extensions, which Settings names when one is turned off. */
-  constructor(readonly client: IAppClient, sidebarLayout: SidebarLayoutStorage | null = sidebarLayoutSetting, builtInExtensions: readonly ExtensionInfo[] = []) {
-    this.sidebar = new SidebarSections(sidebarLayout);
+  constructor(readonly client: IAppClient, sidebar: SidebarSections = new SidebarSections(), builtInExtensions: readonly ExtensionInfo[] = []) {
+    this.sidebar = sidebar;
+    this.diffStyle = new ServerSetting({ key: "diff_style", fallback: "unified", is: isDiffStyle });
     this.extensionHost = new ExtensionHost(this);
     this.sessionCache = new SessionCache();
     this.activeConversationsStore = new ConversationsStore({
@@ -160,6 +149,7 @@ export class AppStore {
       this.requestServerReconcile(),
       this.nodesStore.load(),
       this.sidebar.load(),
+      this.diffStyle.load(),
       ...[...this.reconcilers].map((reconcile) => Promise.resolve().then(reconcile)),
     ]);
   }

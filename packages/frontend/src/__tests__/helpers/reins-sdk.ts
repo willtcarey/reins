@@ -23,7 +23,10 @@ import { SettingsPages } from "../../sdk-host/settings-pages.js";
 import { SdkSessions } from "../../sdk-host/sessions.js";
 import { SdkUi } from "../../sdk-host/ui.js";
 import { SdkNodes, SdkProjects, SdkTasks } from "../../sdk-host/projects.js";
-import { SidebarSections, type SidebarLayout, type SidebarLayoutStorage } from "../../sdk-host/sidebar-sections.js";
+import { SidebarSections, sidebarLayoutSetting } from "../../sdk-host/sidebar-sections.js";
+import type { SidebarSectionsSetting as SidebarLayout } from "@backend/settings-store.js";
+import type { ServerSetting } from "../../models/server-setting.js";
+import { memorySettings } from "./server-settings.js";
 import { ViewRegistry } from "../../sdk-host/view-registry.js";
 import { StubClient } from "./stub-client.js";
 
@@ -69,13 +72,16 @@ function recordingSessions(calls: SessionCall[], live: SdkSessions, cache: Sessi
 
 /** A sidebar layout kept in memory, as the server's setting would keep it; `saved` is each layout saved. */
 export function memoryLayout(initial: SidebarLayout | null = null) {
-  let stored = initial;
-  const saved: SidebarLayout[] = [];
-  const storage: SidebarLayoutStorage = {
-    load: async () => stored,
-    save: async (layout) => { stored = layout; saved.push(layout); },
-  };
-  return { storage, saved };
+  const { endpoint } = memorySettings(initial ? { sidebar_sections: initial } : {});
+  const saved: unknown[] = [];
+  const setting = sidebarLayoutSetting({
+    ...endpoint,
+    put: async (key, value) => {
+      saved.push(value);
+      await endpoint.put(key, value);
+    },
+  });
+  return { setting, saved };
 }
 
 /** The main area showing session `sessionId`: about it, then its task and project once its details are known. */
@@ -108,17 +114,17 @@ export function testNode(id: string, name: string, connected = true): NodeView {
  * Requests go to `fetch` (`mockFetch`); messages and the connection come from `client` (`fireMessage`, `fireConnection`).
  * Projects, tasks and sessions are the app's over a real `ProjectsStore` (`projectsStore`) and session cache
  * (`sessions`), which a test fills; `showMain` changes what the main area shows. `sidebar` is the sidebar's
- * sections, its layout kept in `sidebarLayout` (`memoryLayout`; none by default).
+ * sections, its layout kept in `sidebarLayout` (`memoryLayout`; an empty one by default).
  * `sdkFor` builds another extension's SDK over the same app, and `extensionHost` activates extensions there.
  */
-export function testSdk<A extends HttpApi = HttpApi>({ source = { nodeId: "node", path: "/work" }, projectId = 1, available = true, sessions: sessionOverrides = {}, current = null, extension = { name: "test", label: "Test" }, sidebarLayout = null }: {
+export function testSdk<A extends HttpApi = HttpApi>({ source = { nodeId: "node", path: "/work" }, projectId = 1, available = true, sessions: sessionOverrides = {}, current = null, extension = { name: "test", label: "Test" }, sidebarLayout = memoryLayout().setting }: {
   source?: Source;
   projectId?: number;
   available?: boolean;
   sessions?: Partial<Sessions>;
   current?: CurrentView | null;
   extension?: ExtensionInfo;
-  sidebarLayout?: SidebarLayoutStorage | null;
+  sidebarLayout?: ServerSetting<"sidebar_sections">;
 } = {}) {
   const client = new StubClient();
   const sessions = new SessionCache();

@@ -9,7 +9,7 @@
 
 import type { ExtensionInfo } from "@reins/sdk";
 import type { OAuthProviderInfo } from "@backend/routes/oauth.js";
-import type { ModelSetting, ModelSettingsKey as ModelSettingKey, SettingEntry } from "@backend/settings-store.js";
+import type { ModelSetting, ModelSettingsKey as ModelSettingKey } from "@backend/settings-store.js";
 import { api } from "../api.js";
 import { ModelRegistryStore } from "./model-registry-store.js";
 import { DecisionModelStore } from "./decision-model-store.js";
@@ -20,6 +20,8 @@ import { SidebarSections } from "../../sdk-host/sidebar-sections.js";
 import type { InboundEventSource } from "../ws-client.js";
 import type { NotificationDevice } from "../notifications.js";
 import { NotificationsStore } from "./notifications-store.js";
+import { ServerSetting, loadServerSettings } from "../server-setting.js";
+import { isThinkingLevel } from "../settings.js";
 
 export type SettingsStoreResult = { ok: true } | { error: string };
 export type SettingsStoreListener = () => void;
@@ -29,14 +31,17 @@ export type SettingsChangeListener = (change: SettingsChange) => void;
 
 type ModelSelection = ModelSetting;
 
-type ModelSettingState = {
-  stored: ModelSetting | null;
-  selected: ModelSelection;
-};
+function isModelSetting(value: unknown): value is ModelSetting {
+  return typeof value === "object" && value !== null
+    && "provider" in value && typeof value.provider === "string"
+    && "modelId" in value && typeof value.modelId === "string"
+    && "runtimeType" in value && typeof value.runtimeType === "string"
+    && "thinkingLevel" in value && typeof value.thinkingLevel === "string" && isThinkingLevel(value.thinkingLevel);
+}
 
-type LoadedSettingEntry = SettingEntry<ModelSettingKey>;
-
-const MODEL_SETTING_KEYS: ModelSettingKey[] = ["default_model", "utility_model"];
+function modelSetting(key: ModelSettingKey): ServerSetting<ModelSettingKey, null> {
+  return new ServerSetting({ key, fallback: null, is: isModelSetting });
+}
 
 const MODEL_SETTING_DEFAULTS: Record<ModelSettingKey, ModelSelection> = {
   default_model: {
@@ -72,15 +77,15 @@ export class SettingsStore {
   /** The Notifications section's devices and switches; none without this page's device (tests). */
   readonly notificationsStore: NotificationsStore | null;
 
-  private _modelSettings: Record<ModelSettingKey, ModelSettingState> = {
-    default_model: {
-      stored: null,
-      selected: { ...MODEL_SETTING_DEFAULTS.default_model },
-    },
-    utility_model: {
-      stored: null,
-      selected: { ...MODEL_SETTING_DEFAULTS.utility_model },
-    },
+  /** The models as stored; null while none is. */
+  private readonly _storedModels: Record<ModelSettingKey, ServerSetting<ModelSettingKey, null>> = {
+    default_model: modelSetting("default_model"),
+    utility_model: modelSetting("utility_model"),
+  };
+  /** The models as chosen on the page, stored once complete (provider, model and runtime). */
+  private _selectedModels: Record<ModelSettingKey, ModelSelection> = {
+    default_model: { ...MODEL_SETTING_DEFAULTS.default_model },
+    utility_model: { ...MODEL_SETTING_DEFAULTS.utility_model },
   };
 
   private _listeners = new Set<SettingsStoreListener>();
@@ -95,6 +100,7 @@ export class SettingsStore {
     this.extensionsStore = new ExtensionsStore(extensionHost, events, builtInExtensions);
     this.sidebarSections = sidebarSections;
     this.registryStore.subscribe(() => this.notify());
+    for (const setting of Object.values(this._storedModels)) setting.subscribe(() => this.notify());
   }
 
   dispose() {
@@ -128,11 +134,11 @@ export class SettingsStore {
   }
 
   getStoredModelSetting(settingKey: ModelSettingKey): ModelSetting | null {
-    return this._modelSettings[settingKey].stored;
+    return this._storedModels[settingKey].value;
   }
 
   getSelectedModelSetting(settingKey: ModelSettingKey): ModelSelection {
-    return this._modelSettings[settingKey].selected;
+    return this._selectedModels[settingKey];
   }
 
   hasOAuthOption(provider: string): boolean {
@@ -144,14 +150,10 @@ export class SettingsStore {
     this.notify();
 
     try {
-      const [settings, oauthProviders] = await Promise.all([
-        settingKeys.length > 0
-          ? api.settings.list(settingKeys)
-          : Promise.resolve([]),
+      const [, oauthProviders] = await Promise.all([
+        loadServerSettings(settingKeys.map((key) => this._storedModels[key])),
         api.oauth.providers(),
       ]);
-
-      this._applyLoadedSettings(settings.filter((entry): entry is LoadedSettingEntry => MODEL_SETTING_KEYS.some(key => key === entry.key)), settingKeys);
       this.oauthProviders = oauthProviders;
 
       this._resetOAuthLoginState();
@@ -300,11 +302,8 @@ export class SettingsStore {
 
   async clearModelSetting(settingKey: ModelSettingKey): Promise<SettingsStoreResult> {
     try {
-      await api.settings.delete(settingKey);
-      this._modelSettings[settingKey] = {
-        stored: null,
-        selected: { ...MODEL_SETTING_DEFAULTS[settingKey] },
-      };
+      await this._storedModels[settingKey].clear();
+      this._selectedModels[settingKey] = { ...MODEL_SETTING_DEFAULTS[settingKey] };
       this.notifySettingChanged({ key: settingKey });
       return { ok: true };
     } catch (err: unknown) {
@@ -318,13 +317,7 @@ export class SettingsStore {
 
   private async _persistModelSetting(settingKey: ModelSettingKey): Promise<SettingsStoreResult> {
     try {
-      const body: ModelSetting = { ...this.getSelectedModelSetting(settingKey) };
-
-      await api.settings.put(settingKey, body);
-      this._modelSettings[settingKey] = {
-        ...this._modelSettings[settingKey],
-        stored: body,
-      };
+      await this._storedModels[settingKey].set({ ...this.getSelectedModelSetting(settingKey) });
       this.notifySettingChanged({ key: settingKey });
       return { ok: true };
     } catch (err: unknown) {
@@ -332,46 +325,15 @@ export class SettingsStore {
     }
   }
 
-  private _applyLoadedSettings(entries: LoadedSettingEntry[], settingKeys: readonly SettingsKey[]) {
-    const loadedKeys = new Set(entries.map((entry) => entry.key));
-
-    for (const settingKey of MODEL_SETTING_KEYS) {
-      if (settingKeys.includes(settingKey) && !loadedKeys.has(settingKey)) {
-        this._modelSettings[settingKey] = {
-          ...this._modelSettings[settingKey],
-          stored: null,
-        };
-      }
-    }
-
-    for (const entry of entries) {
-      this._modelSettings[entry.key] = {
-        ...this._modelSettings[entry.key],
-        stored: entry.value,
-      };
-    }
-  }
-
   private _syncSelectionsFromSettings(settingKeys: readonly SettingsKey[]) {
     for (const settingKey of settingKeys) {
       const model = this.getStoredModelSetting(settingKey);
-      this._modelSettings[settingKey] = {
-        stored: model,
-        selected: model
-          ? { ...model }
-          : { ...MODEL_SETTING_DEFAULTS[settingKey] },
-      };
+      this._selectedModels[settingKey] = model ? { ...model } : { ...MODEL_SETTING_DEFAULTS[settingKey] };
     }
   }
 
   private _setSelectedModelSetting(settingKey: ModelSettingKey, updates: Partial<ModelSelection>) {
-    this._modelSettings[settingKey] = {
-      ...this._modelSettings[settingKey],
-      selected: {
-        ...this._modelSettings[settingKey].selected,
-        ...updates,
-      },
-    };
+    this._selectedModels[settingKey] = { ...this._selectedModels[settingKey], ...updates };
   }
 
   private _resetOAuthLoginState() {

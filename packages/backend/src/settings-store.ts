@@ -25,12 +25,16 @@ export const SidebarSectionsSettingSchema = Type.Object({
   hidden: Type.Array(Type.String()),
 });
 
+/** How Changes shows each file's diff (unified unless set). */
+export const DiffStyleSettingSchema = Type.Union([Type.Literal("unified"), Type.Literal("split")]);
+
 export const SETTINGS_SCHEMA = {
   default_model: ModelSettingSchema,
   utility_model: ModelSettingSchema,
   /** An ID from `reins.decisions.list()`: the model `reins.decisions.classify` uses when given none. */
   decision_model: Type.String({ minLength: 1 }),
   sidebar_sections: SidebarSectionsSettingSchema,
+  diff_style: DiffStyleSettingSchema,
   /** Notify when a top-level session's run completes and leaves it unread (on unless set false). */
   notify_session_finished: Type.Boolean(),
   /** Notify when a top-level session's run fails (on unless set false). */
@@ -48,6 +52,7 @@ export type SettingsKey = keyof SettingsSchema;
 export type SettingValue<K extends SettingsKey> = Static<SettingsSchema[K]>;
 export type ModelSetting = Static<typeof ModelSettingSchema>;
 export type SidebarSectionsSetting = Static<typeof SidebarSectionsSettingSchema>;
+export type DiffStyle = Static<typeof DiffStyleSettingSchema>;
 export type ModelSettingsKey = KeysMatchingSchema<typeof ModelSettingSchema>;
 
 export interface SettingEntry<K extends SettingsKey = SettingsKey> {
